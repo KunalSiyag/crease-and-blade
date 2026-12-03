@@ -1,0 +1,10 @@
+{
+  "name": "Crease & Blade",
+  "short_name": "Crease & Blade",
+  "description": "2.5D Origami Samurai Woodblock Action Adventure",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#191412",
+  "theme_color": "#191412"
+}

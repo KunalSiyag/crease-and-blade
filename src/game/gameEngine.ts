@@ -114,6 +114,7 @@ export class GameEngine {
   // Juice & rock-solid tethered 2.5D camera
   private hitStopTimer = 0;
   private shakeIntensity = 0;
+  private orientationPaused = false;
   private camX = 1.6;
   private camZ = 0;
   private dioramaBreath = 0;
@@ -453,6 +454,10 @@ export class GameEngine {
     this.phase = 'playing';
     this.input.clearBuffers();
     this.emitHud();
+  }
+
+  public setOrientationPaused(paused: boolean): void {
+    this.orientationPaused = paused;
   }
 
   public togglePause(): void {
@@ -1173,7 +1178,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.phase !== 'playing') {
+    if (this.phase !== 'playing' || this.orientationPaused) {
       this.world.update(rawDt, this.camX);
       if (this.ready) this.player.visual.update(rawDt * 0.5, 0, 0, 0);
       this.vfx.update(rawDt * 0.25, this.camera);

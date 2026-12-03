@@ -9,6 +9,7 @@ export interface HudCallbacks {
   onResume: () => void;
   onReturnTitle: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onRequestLandscape?: () => void;
   onTouchMove: (x: number, z: number) => void;
   onTouchSlash: () => void;
   onTouchSlashHold: (held: boolean) => void;
@@ -114,6 +115,35 @@ export class HudController {
 
     this.overlayLayer = document.createElement('div');
     this.root.appendChild(this.overlayLayer);
+
+    // Persistent mobile portrait rotate-to-landscape guard (auto-shown via CSS media query)
+    const rotateOverlay = document.createElement('div');
+    rotateOverlay.className = 'rotate-overlay';
+    rotateOverlay.id = 'rotate-overlay';
+    rotateOverlay.setAttribute('role', 'dialog');
+    rotateOverlay.setAttribute('aria-modal', 'true');
+    rotateOverlay.setAttribute('aria-label', 'Rotate device to landscape');
+    rotateOverlay.innerHTML = `
+      <div class="rotate-card">
+        <div class="hanko-stamp small">横</div>
+        <div class="rotate-phone-anim" aria-hidden="true">
+          <svg viewBox="0 0 88 88" fill="none">
+            <rect class="rot-phone-body" x="26" y="14" width="36" height="60" rx="7" fill="#f7eedc" stroke="#1b1512" stroke-width="3.5"/>
+            <rect class="rot-phone-body" x="31" y="21" width="26" height="44" rx="2" fill="#231b17"/>
+            <circle class="rot-phone-body" cx="44" cy="69" r="2.2" fill="#d92b24"/>
+            <path d="M68 38C72 46 70 57 62 64" stroke="#d92b24" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M60 58L61 66L69 64" stroke="#d92b24" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2 class="rotate-title">ROTATE TO LANDSCAPE</h2>
+        <p class="rotate-desc">Turn your phone sideways for full widescreen combat and comfortable two-thumb controls.</p>
+        <button class="wood-btn compact-btn" id="btn-lock-landscape">Enter Landscape Fullscreen</button>
+      </div>
+    `;
+    rotateOverlay.querySelector('#btn-lock-landscape')?.addEventListener('click', () => {
+      this.cb.onRequestLandscape?.();
+    });
+    this.root.appendChild(rotateOverlay);
 
     // Keyboard shortcuts for carousel navigation & upgrade selection
     window.addEventListener('keydown', (e) => {

@@ -2,19 +2,118 @@ import './styles.css';
 import { GameEngine } from './game/gameEngine';
 import { HudController } from './ui/hud';
 
+function installMobileZoomGuard(): void {
+  // Block Safari pinch-zoom gestures while preserving simultaneous two-thumb touch gameplay
+  const blockGesture = (e: Event) => e.preventDefault();
+  document.addEventListener('gesturestart', blockGesture, { passive: false });
+  document.addEventListener('gesturechange', blockGesture, { passive: false });
+  document.addEventListener('gestureend', blockGesture, { passive: false });
+
+  // Prevent browser double-click zoom everywhere
+  document.addEventListener(
+    'dblclick',
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  // Block multi-finger pinch zoom outside the multi-touch game pad
+  document.addEventListener(
+    'touchstart',
+    (e: TouchEvent) => {
+      if (e.touches.length <= 1) return;
+      let allInTouchPad = true;
+      for (let i = 0; i < e.touches.length; i++) {
+        const target = e.touches[i].target as HTMLElement | null;
+        if (!target || !target.closest('.touch-controls')) {
+          allInTouchPad = false;
+          break;
+        }
+      }
+      if (!allInTouchPad) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // Block iOS Safari rapid double-tap zoom without breaking normal menu button clicks
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e: TouchEvent) => {
+      const now = performance.now();
+      const target = e.target as HTMLElement | null;
+      const inTouchPad = Boolean(target?.closest('.touch-controls'));
+      const isStandardClickable = Boolean(
+        target?.closest('button, a, input, select, textarea, .chapter-row, .upgrade-card, .codex-tab')
+      );
+      if (now - lastTouchEnd <= 320 && (inTouchPad || !isStandardClickable)) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    },
+    { passive: false }
+  );
+}
+
+async function requestMobileLandscapeFullscreen(): Promise<void> {
+  const isTouchDevice =
+    window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  if (!isTouchDevice) return;
+
+  try {
+    const docEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (!document.fullscreenElement) {
+      if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+      } else if (docEl.webkitRequestFullscreen) {
+        await docEl.webkitRequestFullscreen();
+      }
+    }
+  } catch {
+    // Fullscreen may be unsupported (e.g., iOS Safari) or declined; fall back silently
+  }
+
+  try {
+    const orient = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+    };
+    if (orient && typeof orient.lock === 'function') {
+      await orient.lock('landscape');
+    }
+  } catch {
+    // Orientation lock unsupported on iOS Safari or non-fullscreen contexts
+  }
+}
+
 async function bootstrap() {
+  installMobileZoomGuard();
+
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
   let engine!: GameEngine;
   const hud = new HudController(uiRoot, {
-    onEnterTitle: () => engine.enterTitleMenu(),
-    onStartChapter: (chap) => engine.startAdventure(chap),
+    onEnterTitle: () => {
+      void requestMobileLandscapeFullscreen();
+      engine.enterTitleMenu();
+    },
+    onStartChapter: (chap) => {
+      void requestMobileLandscapeFullscreen();
+      engine.startAdventure(chap);
+    },
     onDismissStory: () => engine.dismissStoryBeat(),
     onChooseUpgrade: (id) => engine.chooseUpgrade(id),
     onResume: () => engine.togglePause(),
     onReturnTitle: () => engine.enterTitleMenu(),
     onUpdateSettings: (patch) => engine.updateSettings(patch),
+    onRequestLandscape: () => {
+      void requestMobileLandscapeFullscreen();
+    },
     onTouchMove: (x, z) => engine.input.setTouchMove(x, z),
     onTouchSlash: () => engine.input.triggerAttack(),
     onTouchSlashHold: (held) => engine.input.setTouchAttackHeld(held),
@@ -30,6 +129,16 @@ async function bootstrap() {
 
   engine = new GameEngine(canvas, hud.floatLayer, (snap) => hud.render(snap));
   await engine.init();
+
+  // Auto-pause active gameplay whenever a coarse-pointer phone is rotated to portrait
+  const portraitMq = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
+  const syncOrientationPause = () => {
+    engine.setOrientationPaused(portraitMq.matches);
+  };
+  syncOrientationPause();
+  portraitMq.addEventListener?.('change', syncOrientationPause);
+  window.addEventListener('orientationchange', syncOrientationPause);
+  window.addEventListener('resize', syncOrientationPause);
 
   // Expose lightweight debug & visual-showcase handle
   (window as unknown as { __cb: ReturnType<GameEngine['getDebugHandle']> }).__cb =

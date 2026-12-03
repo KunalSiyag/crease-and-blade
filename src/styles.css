@@ -9,18 +9,29 @@
   --gold: #d99b38;
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html, body, #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #1b1512;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   color: var(--ink);
@@ -39,6 +50,7 @@ html, body, #app {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  touch-action: none;
 }
 
 /* Floating calligraphic damage numbers */
@@ -227,9 +239,11 @@ html, body, #app {
   z-index: 3;
 }
 
-.carousel-nav:hover {
-  background: #fff9ee;
-  transform: translateY(-50%) scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .carousel-nav:hover {
+    background: #fff9ee;
+    transform: translateY(-50%) scale(1.06);
+  }
 }
 
 .carousel-nav.prev { left: 16px; }
@@ -468,12 +482,6 @@ html, body, #app {
   transition: transform 90ms ease, background 120ms ease, box-shadow 90ms ease;
 }
 
-.menu-item:hover {
-  background: #fffaf0;
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0 var(--ink);
-}
-
 .menu-item.active {
   border-color: var(--crimson);
   background: #fff5ea;
@@ -484,8 +492,16 @@ html, body, #app {
   color: #fff7ed;
 }
 
-.menu-item.primary:hover {
-  background: var(--crimson-bright);
+@media (hover: hover) and (pointer: fine) {
+  .menu-item:hover {
+    background: #fffaf0;
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+
+  .menu-item.primary:hover {
+    background: var(--crimson-bright);
+  }
 }
 
 .menu-kanji {
@@ -626,9 +642,11 @@ html, body, #app {
   transition: transform 90ms ease, border-color 120ms ease;
 }
 
-.chapter-row:hover {
-  transform: translateX(3px);
-  border-color: var(--crimson);
+@media (hover: hover) and (pointer: fine) {
+  .chapter-row:hover {
+    transform: translateX(3px);
+    border-color: var(--crimson);
+  }
 }
 
 .chapter-kanji {
@@ -1504,18 +1522,22 @@ html, body, #app {
   transition: transform 90ms ease, box-shadow 90ms ease, background 120ms ease;
 }
 
-.wood-btn:hover {
-  background: var(--crimson-bright);
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0 var(--ink);
-}
-
 .wood-btn.secondary {
   background: var(--parchment);
   color: var(--ink);
 }
 
-.wood-btn.secondary:hover { background: #fff9ee; }
+@media (hover: hover) and (pointer: fine) {
+  .wood-btn:hover {
+    background: var(--crimson-bright);
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+
+  .wood-btn.secondary:hover {
+    background: #fff9ee;
+  }
+}
 
 .upgrade-grid {
   display: grid;
@@ -1537,9 +1559,11 @@ html, body, #app {
   transition: transform 120ms ease, border-color 120ms ease;
 }
 
-.upgrade-card:hover {
-  transform: translateY(-5px);
-  border-color: var(--crimson);
+@media (hover: hover) and (pointer: fine) {
+  .upgrade-card:hover {
+    transform: translateY(-5px);
+    border-color: var(--crimson);
+  }
 }
 
 .upgrade-head {
@@ -1664,18 +1688,28 @@ html, body, #app {
 }
 
 .settings-scroll {
-  max-height: 58vh;
+  max-height: 58dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding-right: 4px;
   text-align: left;
 }
 
 .pause-settings-scroll {
-  max-height: 44vh;
+  max-height: 44dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   margin-top: 14px;
   padding-right: 4px;
   text-align: left;
+}
+
+.menu-subpanel,
+.scroll-panel {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .settings-subpanel .setting-row,
@@ -1683,12 +1717,33 @@ html, body, #app {
   text-align: left;
 }
 
+/* Native-feel tap behavior: 0ms click delay, no double-tap zoom, no gray flash */
 button,
-.touch-action,
+[role="button"],
 .menu-item,
 .wood-btn,
-.icon-btn {
+.icon-btn,
+.toggle-pill,
+.pause-tab-btn,
+.chapter-row,
+.upgrade-card,
+.codex-tab,
+.carousel-nav,
+.carousel-dot,
+.close-sub {
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.icon-btn:active,
+.wood-btn:active,
+.menu-item:active,
+.toggle-pill:active,
+.pause-tab-btn:active,
+.chapter-row:active,
+.upgrade-card:active {
+  transform: scale(0.96);
 }
 
 button:focus-visible,
@@ -1697,21 +1752,93 @@ button:focus-visible,
   outline-offset: 2px;
 }
 
-/* ─── ERGONOMIC MOBILE TOUCH CONTROLS & ACCESSIBILITY SCALES ─── */
+/* ─── MOBILE PORTRAIT -> ROTATE TO LANDSCAPE OVERLAY ─── */
+.rotate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: auto;
+  touch-action: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 35%, rgba(36, 26, 22, 0.96), rgba(16, 11, 9, 0.99));
+}
+
+.rotate-card {
+  width: min(360px, 92vw);
+  background: linear-gradient(180deg, #f8efe0 0%, #e7d7ba 100%);
+  border: 4px solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink), 0 22px 50px rgba(0, 0, 0, 0.65);
+  padding: 26px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.rotate-phone-anim {
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+}
+
+.rotate-phone-anim svg {
+  width: 100%;
+  height: 100%;
+}
+
+.rot-phone-body {
+  transform-origin: 44px 44px;
+  animation: phoneTiltLandscape 2.2s ease-in-out infinite;
+}
+
+@keyframes phoneTiltLandscape {
+  0%, 18% { transform: rotate(0deg); }
+  52%, 78% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.rotate-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: 22px;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+}
+
+.rotate-desc {
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .rotate-overlay {
+    display: flex;
+  }
+}
+
+/* ─── ERGONOMIC MOBILE TOUCH CONTROLS (MATHEMATICALLY ZERO-OVERLAP --tu SCALE) ─── */
 #ui-root {
-  --touch-scale: 1;
+  --touch-user: 1;
+  --tu: calc(1px * var(--touch-user));
 }
 
 #ui-root[data-touch-scale="normal"] {
-  --touch-scale: 1;
+  --touch-user: 1;
 }
 
 #ui-root[data-touch-scale="large"] {
-  --touch-scale: 1.14;
+  --touch-user: 1.12;
 }
 
 #ui-root[data-touch-scale="xl"] {
-  --touch-scale: 1.26;
+  --touch-user: 1.22;
 }
 
 .touch-controls {
@@ -1719,6 +1846,7 @@ button:focus-visible,
   position: fixed;
   inset: 0;
   pointer-events: none;
+  touch-action: none;
   z-index: 22;
 }
 
@@ -1734,10 +1862,10 @@ button:focus-visible,
   position: fixed;
   left: 0;
   bottom: 0;
-  width: 44vw;
-  max-width: 340px;
-  height: 56vh;
-  max-height: 360px;
+  width: 40dvw;
+  max-width: 300px;
+  height: 58dvh;
+  max-height: 300px;
   pointer-events: auto;
   touch-action: none;
   z-index: 1;
@@ -1745,10 +1873,10 @@ button:focus-visible,
 
 .touch-stick {
   position: absolute;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  left: calc(22px + env(safe-area-inset-left, 0px));
-  width: calc(116px * var(--touch-scale));
-  height: calc(116px * var(--touch-scale));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  width: calc(110 * var(--tu));
+  height: calc(110 * var(--tu));
   border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, rgba(244, 234, 214, 0.22), rgba(27, 21, 18, 0.34));
   border: 3px solid rgba(244, 234, 214, 0.72);
@@ -1798,10 +1926,10 @@ button:focus-visible,
   position: absolute;
   top: 50%;
   left: 50%;
-  width: calc(46px * var(--touch-scale));
-  height: calc(46px * var(--touch-scale));
-  margin-left: calc(-23px * var(--touch-scale));
-  margin-top: calc(-23px * var(--touch-scale));
+  width: calc(44 * var(--tu));
+  height: calc(44 * var(--tu));
+  margin-left: calc(-22 * var(--tu));
+  margin-top: calc(-22 * var(--tu));
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, var(--crimson-bright), var(--crimson-dark));
   border: 3px solid var(--ink);
@@ -1809,21 +1937,22 @@ button:focus-visible,
   will-change: transform;
 }
 
-/* Ergonomic two-tier right-thumb fan cluster */
+/* Low-profile ergonomic two-tier right-thumb fan cluster (guaranteed >=10*--tu gap between every pair!) */
 .touch-cluster {
   position: fixed;
-  right: calc(14px + env(safe-area-inset-right, 0px));
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  width: calc(272px * var(--touch-scale));
-  height: calc(238px * var(--touch-scale));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  width: calc(212 * var(--tu));
+  height: calc(198 * var(--tu));
   pointer-events: none;
+  touch-action: none;
   z-index: 2;
 }
 
 .touch-action {
   position: absolute;
-  width: calc(56px * var(--touch-scale));
-  height: calc(56px * var(--touch-scale));
+  width: calc(54 * var(--tu));
+  height: calc(54 * var(--tu));
   border-radius: 50%;
   background: radial-gradient(circle at 35% 28%, rgba(252, 244, 228, 0.94), rgba(226, 210, 181, 0.90));
   border: 2.5px solid var(--ink);
@@ -1842,8 +1971,8 @@ button:focus-visible,
 .touch-action .ta-icon {
   display: grid;
   place-items: center;
-  width: calc(24px * var(--touch-scale));
-  height: calc(24px * var(--touch-scale));
+  width: calc(22 * var(--tu));
+  height: calc(22 * var(--tu));
   pointer-events: none;
 }
 
@@ -1853,121 +1982,131 @@ button:focus-visible,
 }
 
 .touch-action .ta-lbl {
-  font-size: calc(8.5px * var(--touch-scale));
+  font-size: calc(8 * var(--tu));
   font-weight: 900;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   line-height: 1;
   pointer-events: none;
 }
 
 .touch-action.primary {
-  width: calc(76px * var(--touch-scale));
-  height: calc(76px * var(--touch-scale));
+  width: calc(70 * var(--tu));
+  height: calc(70 * var(--tu));
   background: radial-gradient(circle at 35% 28%, var(--crimson-bright), var(--crimson-dark));
   border-width: 3px;
   color: #fff7ed;
 }
 
 .touch-action.primary .ta-icon {
-  width: calc(34px * var(--touch-scale));
-  height: calc(34px * var(--touch-scale));
+  width: calc(30 * var(--tu));
+  height: calc(30 * var(--tu));
 }
 
 .touch-action.primary .ta-lbl {
-  font-size: calc(9.5px * var(--touch-scale));
+  font-size: calc(9 * var(--tu));
 }
 
 .touch-action.util {
-  width: calc(50px * var(--touch-scale));
-  height: calc(50px * var(--touch-scale));
+  width: calc(48 * var(--tu));
+  height: calc(48 * var(--tu));
 }
 
 .touch-action.util .ta-icon {
-  width: calc(21px * var(--touch-scale));
-  height: calc(21px * var(--touch-scale));
+  width: calc(19 * var(--tu));
+  height: calc(19 * var(--tu));
 }
 
 .touch-action.mini {
-  width: calc(46px * var(--touch-scale));
-  height: calc(46px * var(--touch-scale));
+  width: calc(44 * var(--tu));
+  height: calc(44 * var(--tu));
   background: radial-gradient(circle at 35% 28%, rgba(255, 245, 212, 0.94), rgba(235, 206, 148, 0.90));
 }
 
 .touch-action.mini .ta-icon {
-  width: calc(19px * var(--touch-scale));
-  height: calc(19px * var(--touch-scale));
+  width: calc(18 * var(--tu));
+  height: calc(18 * var(--tu));
 }
 
 .touch-action.mini .ta-lbl {
-  font-size: calc(7.5px * var(--touch-scale));
+  font-size: calc(7.2 * var(--tu));
 }
 
 /* Inner thumb-arc tier (Slash, Jump, Kick, Slide) */
 .slot-slash {
-  right: calc(8px * var(--touch-scale));
-  bottom: calc(8px * var(--touch-scale));
+  right: calc(8 * var(--tu));
+  bottom: calc(8 * var(--tu));
 }
 
 .slot-jump {
-  width: calc(58px * var(--touch-scale));
-  height: calc(58px * var(--touch-scale));
-  right: calc(6px * var(--touch-scale));
-  bottom: calc(96px * var(--touch-scale));
+  width: calc(54 * var(--tu));
+  height: calc(54 * var(--tu));
+  right: calc(6 * var(--tu));
+  bottom: calc(88 * var(--tu));
 }
 
 .slot-kick {
-  right: calc(78px * var(--touch-scale));
-  bottom: calc(82px * var(--touch-scale));
+  width: calc(54 * var(--tu));
+  height: calc(54 * var(--tu));
+  right: calc(72 * var(--tu));
+  bottom: calc(74 * var(--tu));
 }
 
 .slot-slide {
-  right: calc(96px * var(--touch-scale));
-  bottom: calc(14px * var(--touch-scale));
+  width: calc(54 * var(--tu));
+  height: calc(54 * var(--tu));
+  right: calc(88 * var(--tu));
+  bottom: calc(10 * var(--tu));
 }
 
 /* Outer thumb-arc tier (Dash, Parry, Snap, Crane, Flash) */
 .slot-dash {
-  width: calc(54px * var(--touch-scale));
-  height: calc(54px * var(--touch-scale));
-  right: calc(164px * var(--touch-scale));
-  bottom: calc(12px * var(--touch-scale));
+  width: calc(50 * var(--tu));
+  height: calc(50 * var(--tu));
+  right: calc(154 * var(--tu));
+  bottom: calc(10 * var(--tu));
 }
 
 .slot-parry {
-  right: calc(152px * var(--touch-scale));
-  bottom: calc(76px * var(--touch-scale));
+  width: calc(48 * var(--tu));
+  height: calc(48 * var(--tu));
+  right: calc(140 * var(--tu));
+  bottom: calc(70 * var(--tu));
 }
 
 .slot-snap {
-  right: calc(126px * var(--touch-scale));
-  bottom: calc(138px * var(--touch-scale));
+  width: calc(46 * var(--tu));
+  height: calc(46 * var(--tu));
+  right: calc(124 * var(--tu));
+  bottom: calc(130 * var(--tu));
 }
 
 .slot-crane {
-  right: calc(68px * var(--touch-scale));
-  bottom: calc(162px * var(--touch-scale));
+  width: calc(44 * var(--tu));
+  height: calc(44 * var(--tu));
+  right: calc(68 * var(--tu));
+  bottom: calc(142 * var(--tu));
 }
 
 .slot-ult {
-  width: calc(48px * var(--touch-scale));
-  height: calc(48px * var(--touch-scale));
-  right: calc(10px * var(--touch-scale));
-  bottom: calc(168px * var(--touch-scale));
+  width: calc(44 * var(--tu));
+  height: calc(44 * var(--tu));
+  right: calc(12 * var(--tu));
+  bottom: calc(152 * var(--tu));
 }
 
 /* Badges & Dynamic Combat States on Touch Buttons */
 .ta-badge {
   position: absolute;
-  top: -6px;
-  right: -5px;
-  min-width: 18px;
-  height: 18px;
+  top: -5px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
   border-radius: 9px;
   background: var(--ink);
   color: #ffd97a;
   border: 1.5px solid #ffd97a;
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 900;
   letter-spacing: 0.04em;
   display: none;
@@ -2030,57 +2169,57 @@ button:focus-visible,
 
 .touch-controls.left-handed .touch-stick {
   left: auto;
-  right: calc(22px + env(safe-area-inset-right, 0px));
+  right: calc(18px + env(safe-area-inset-right, 0px));
 }
 
 .touch-controls.left-handed .touch-cluster {
   right: auto;
-  left: calc(14px + env(safe-area-inset-left, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
 }
 
 .touch-controls.left-handed .slot-slash {
   right: auto;
-  left: calc(8px * var(--touch-scale));
+  left: calc(8 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-jump {
   right: auto;
-  left: calc(6px * var(--touch-scale));
+  left: calc(6 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-kick {
   right: auto;
-  left: calc(78px * var(--touch-scale));
+  left: calc(72 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-slide {
   right: auto;
-  left: calc(96px * var(--touch-scale));
+  left: calc(88 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-dash {
   right: auto;
-  left: calc(164px * var(--touch-scale));
+  left: calc(154 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-parry {
   right: auto;
-  left: calc(152px * var(--touch-scale));
+  left: calc(140 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-snap {
   right: auto;
-  left: calc(126px * var(--touch-scale));
+  left: calc(124 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-crane {
   right: auto;
-  left: calc(68px * var(--touch-scale));
+  left: calc(68 * var(--tu));
 }
 
 .touch-controls.left-handed .slot-ult {
   right: auto;
-  left: calc(10px * var(--touch-scale));
+  left: calc(12 * var(--tu));
 }
 
 /* ─── HIGH-CONTRAST ACCESSIBILITY MODE ─── */
@@ -2190,7 +2329,8 @@ button:focus-visible,
 #ui-root.reduced-motion .pulse-enter,
 #ui-root.reduced-motion .advance-east-badge,
 #ui-root.reduced-motion .ready-seal,
-#ui-root.reduced-motion .ready-ult {
+#ui-root.reduced-motion .ready-ult,
+#ui-root.reduced-motion .rot-phone-body {
   animation: none !important;
 }
 
@@ -2201,8 +2341,21 @@ button:focus-visible,
   transition: none !important;
 }
 
-/* ─── RESPONSIVE PHONE LANDSCAPE & PORTRAIT ADAPTATIONS ─── */
-@media (pointer: coarse), (max-width: 900px) {
+/* ─── RESPONSIVE PHONE LANDSCAPE & TOUCH ADAPTATIONS ─── */
+@media (pointer: coarse), (max-width: 960px) {
+  #ui-root {
+    /* Automatically cap button scale so 9 buttons + top HUD NEVER overlap at ANY height/width! */
+    --tu: clamp(
+      0.60px,
+      min(
+        calc(1px * var(--touch-user)),
+        calc((100dvh - 96px) / 202),
+        calc((100dvw - 32px) / 365)
+      ),
+      1.24px
+    );
+  }
+
   .touch-controls.active {
     display: block;
   }
@@ -2212,71 +2365,246 @@ button:focus-visible,
   }
 
   .hud-top-left {
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    top: calc(8px + env(safe-area-inset-top, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
-    gap: 5px;
+    gap: 4px;
   }
 
   .hud-top-right {
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    top: calc(8px + env(safe-area-inset-top, 0px));
     right: calc(10px + env(safe-area-inset-right, 0px));
     gap: 6px;
   }
 
   .hud-top-center {
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    top: calc(8px + env(safe-area-inset-top, 0px));
     left: 50%;
-    width: min(320px, 44vw);
+    width: min(268px, 38vw);
+    gap: 3px;
   }
 
   .enso-emblem {
-    width: 36px;
-    height: 36px;
-    font-size: 15px;
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+    border-width: 2.5px;
   }
 
   .hp-shell {
-    width: 176px;
-    height: 18px;
+    width: 150px;
+    height: 15px;
+    border-width: 2.5px;
+  }
+
+  .hp-text {
+    font-size: 9px;
+    padding-left: 12px;
   }
 
   .spirit-shell {
-    width: 154px;
-    height: 13px;
+    width: 134px;
+    height: 11px;
+    border-width: 2px;
+  }
+
+  .spirit-text {
+    font-size: 7.5px;
+    padding-left: 9px;
   }
 
   .meta-strip {
-    max-width: 240px;
-    gap: 4px;
+    max-width: min(192px, 28vw);
+    gap: 3px;
+    padding-left: 2px;
+  }
+
+  #hud-act {
+    max-width: 124px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ink-pill {
-    font-size: 9px;
-    padding: 2px 5px;
+    font-size: 8.5px;
+    padding: 1.5px 5px;
+    border-width: 1.5px;
   }
 
   .icon-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 15px;
+    width: 38px;
+    height: 38px;
+    font-size: 14px;
+    touch-action: none;
   }
 
   .hazard-hint-banner {
     bottom: auto;
-    top: calc(56px + env(safe-area-inset-top, 0px));
-    font-size: 10.5px;
-    padding: 5px 11px;
-    max-width: 84vw;
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    font-size: 10px;
+    padding: 4px 10px;
+    max-width: 72vw;
     white-space: normal;
     text-align: center;
   }
 
   .advance-east-badge {
-    top: 34%;
+    top: 30%;
     right: calc(12px + env(safe-area-inset-right, 0px));
-    padding: 6px 10px;
+    padding: 5px 10px;
   }
 
+  .scroll-panel {
+    padding: 18px 16px;
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+
+  .story-overlay {
+    padding: 12px;
+  }
+
+  .story-scroll-box {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .story-stamp {
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+  }
+}
+
+/* Compact phone landscape (short viewport height with browser bar visible: 280px - 460px) */
+@media (max-height: 460px) and (pointer: coarse), (max-height: 460px) and (max-width: 980px) {
+  .touch-move-zone {
+    width: 36dvw;
+    height: 62dvh;
+  }
+
+  .journey-strip {
+    padding: 2px 7px;
+  }
+
+  .act-node {
+    width: 19px;
+    height: 19px;
+    font-size: 9.5px;
+  }
+
+  .act-link {
+    width: 12px;
+  }
+
+  .wave-banner {
+    padding: 3px 10px;
+    font-size: 10px;
+  }
+
+  .boss-bar-wrap {
+    padding: 4px 8px 5px;
+  }
+
+  .boss-name {
+    font-size: 10.5px;
+    margin-bottom: 3px;
+  }
+
+  .combo-badge {
+    font-size: 15px;
+  }
+
+  /* Make Loader & Entry Menu fit crisply in short phone landscape without cutting off CTAs */
+  .loader-screen {
+    padding: 8px;
+  }
+
+  .loader-shell {
+    max-height: 96dvh;
+  }
+
+  .loader-topbar {
+    padding: 6px 12px;
+  }
+
+  .loader-edition {
+    display: none;
+  }
+
+  .carousel-stage {
+    aspect-ratio: auto;
+    height: 46dvh;
+    max-height: 190px;
+  }
+
+  .carousel-title {
+    font-size: 18px;
+  }
+
+  .carousel-lore {
+    font-size: 11px;
+    line-height: 1.32;
+  }
+
+  .loader-footer {
+    padding: 8px 12px;
+    gap: 10px;
+  }
+
+  .entry-sidebar {
+    width: min(320px, 50vw);
+    padding: 12px 14px;
+    gap: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .entry-title {
+    font-size: 22px;
+  }
+
+  .entry-tagline {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .menu-item {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+
+  .entry-controls-mini {
+    display: none;
+  }
+
+  .diorama-plaque {
+    display: none;
+  }
+
+  .upgrade-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .upgrade-card {
+    padding: 10px 10px;
+    gap: 5px;
+  }
+
+  .upgrade-name {
+    font-size: 13px;
+  }
+
+  .upgrade-desc {
+    font-size: 11px;
+  }
+}
+
+/* Narrow non-coarse desktop window fallback */
+@media (max-width: 560px) and (pointer: fine) {
   .entry-layout {
     flex-direction: column;
     overflow-y: auto;
@@ -2288,142 +2616,14 @@ button:focus-visible,
     height: auto;
     border-right: none;
     border-bottom: 4px solid var(--ink);
-    padding: 18px 16px;
-    gap: 12px;
   }
 
-  .entry-stage-area {
-    padding: 14px;
-    align-items: flex-start;
+  .hud-top-center {
+    top: calc(96px + env(safe-area-inset-top, 0px));
+    width: 92vw;
   }
 
   .upgrade-grid {
     grid-template-columns: 1fr;
-  }
-
-  .scroll-panel {
-    padding: 20px 18px;
-    max-height: 92vh;
-    overflow-y: auto;
-  }
-
-  .story-overlay {
-    padding: 14px;
-  }
-
-  .story-scroll-box {
-    padding: 14px 16px;
-    gap: 12px;
-  }
-
-  .story-stamp {
-    width: 44px;
-    height: 44px;
-    font-size: 20px;
-  }
-}
-
-/* Compact phone landscape (short viewport height) */
-@media (max-height: 460px) and (pointer: coarse), (max-height: 460px) and (max-width: 960px) {
-  #ui-root[data-touch-scale="normal"] {
-    --touch-scale: 0.88;
-  }
-  #ui-root[data-touch-scale="large"] {
-    --touch-scale: 0.98;
-  }
-  #ui-root[data-touch-scale="xl"] {
-    --touch-scale: 1.06;
-  }
-
-  .touch-move-zone {
-    height: 66vh;
-  }
-
-  .journey-strip {
-    padding: 2px 8px;
-  }
-
-  .act-node {
-    width: 20px;
-    height: 20px;
-    font-size: 10px;
-  }
-
-  .act-link {
-    width: 14px;
-  }
-
-  .combo-badge {
-    font-size: 16px;
-  }
-}
-
-/* Narrow phone portrait (e.g. 375px - 480px width) */
-@media (max-width: 560px) {
-  #ui-root[data-touch-scale="normal"] {
-    --touch-scale: 0.84;
-  }
-  #ui-root[data-touch-scale="large"] {
-    --touch-scale: 0.94;
-  }
-  #ui-root[data-touch-scale="xl"] {
-    --touch-scale: 1.04;
-  }
-
-  .touch-move-zone {
-    width: 42vw;
-    height: 44vh;
-  }
-
-  .touch-stick {
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .touch-controls.left-handed .touch-stick {
-    right: calc(12px + env(safe-area-inset-right, 0px));
-  }
-
-  .touch-cluster {
-    right: calc(8px + env(safe-area-inset-right, 0px));
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .touch-controls.left-handed .touch-cluster {
-    left: calc(8px + env(safe-area-inset-left, 0px));
-  }
-
-  .hud-top-center {
-    top: calc(100px + env(safe-area-inset-top, 0px));
-    left: 50%;
-    width: 92vw;
-  }
-
-  .hazard-hint-banner {
-    top: calc(144px + env(safe-area-inset-top, 0px));
-  }
-
-  .hp-shell {
-    width: 158px;
-  }
-
-  .spirit-shell {
-    width: 138px;
-  }
-
-  .entry-controls-mini {
-    grid-template-columns: 1fr;
-  }
-
-  .diorama-plaque {
-    display: none;
-  }
-
-  .loader-edition {
-    display: none;
-  }
-
-  .carousel-lore {
-    font-size: 12px;
   }
 }
