@@ -332,7 +332,8 @@ export class EnemyManager {
     playerParrying: boolean,
     camera: THREE.Camera,
     bounds: WorldBounds,
-    onEnemyBleedDeath?: (e: EnemyEntity) => void
+    onEnemyBleedDeath?: (e: EnemyEntity) => void,
+    playerSliding = false
   ): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -602,7 +603,7 @@ export class EnemyManager {
 
       if (!p.reflected) {
         const hitDist = p.radius + playerRadius + (playerParrying ? 0.55 : 0);
-        if (playerY < 1.5 && dist(p.x, p.z, playerX, playerZ) <= hitDist) {
+        if (!playerSliding && playerY < 1.5 && dist(p.x, p.z, playerX, playerZ) <= hitDist) {
           if (playerParrying) {
             // PERFECT PARRY REFLECTION! Turn golden-crimson & fire back at nearest foe!
             p.reflected = true;

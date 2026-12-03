@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createWoodblockMaterial } from './shaders';
+import { createWoodblockMaterial, type SurfaceLightingProfile } from './shaders';
 import {
   createBambooLeafTexture,
   createBannerTexture,
@@ -89,6 +89,7 @@ function pbrMat(
     metalness?: number;
     envMapIntensity?: number;
     side?: THREE.Side;
+    lightingProfile?: SurfaceLightingProfile;
   } = {}
 ): THREE.MeshStandardMaterial {
   return createWoodblockMaterial({
@@ -101,6 +102,7 @@ function pbrMat(
     metalness: opts.metalness ?? 0.05,
     envMapIntensity: opts.envMapIntensity ?? 0.95,
     side: opts.side,
+    lightingProfile: opts.lightingProfile,
   });
 }
 
@@ -219,36 +221,40 @@ export class AdventureWorld25D {
     this.vermilionLacquerMat = createWoodblockMaterial({
       color: 0xb8261d,
       normalMap: this.barkPBR.normalMap,
-      normalScale: 0.22,
-      roughness: 0.30,
+      normalScale: 0.26,
+      roughness: 0.28,
       metalness: 0.08,
-      envMapIntensity: 1.28,
+      envMapIntensity: 1.32,
+      lightingProfile: 'lacquer',
     });
     this.agedBronzeMat = createWoodblockMaterial({
       color: 0xc99c46,
       normalMap: this.metalDetail.normalMap,
-      normalScale: 0.4,
+      normalScale: 0.44,
       roughnessMap: this.metalDetail.roughnessMap,
-      roughness: 0.32,
+      roughness: 0.30,
       metalness: 0.88,
-      envMapIntensity: 1.55,
+      envMapIntensity: 1.58,
+      lightingProfile: 'metal',
     });
     this.forgedIronMat = createWoodblockMaterial({
       color: 0x2d2a28,
       normalMap: this.metalDetail.normalMap,
-      normalScale: 0.55,
+      normalScale: 0.58,
       roughnessMap: this.metalDetail.roughnessMap,
-      roughness: 0.44,
+      roughness: 0.42,
       metalness: 0.82,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.38,
+      lightingProfile: 'metal',
     });
     this.darkCedarMat = createWoodblockMaterial({
       color: 0x3a2a20,
       normalMap: this.barkPBR.normalMap,
-      normalScale: 0.75,
-      roughness: 0.82,
+      normalScale: 0.82,
+      roughness: 0.80,
       metalness: 0.04,
-      envMapIntensity: 0.75,
+      envMapIntensity: 0.78,
+      lightingProfile: 'wood',
     });
 
     this.buildParallaxSkyAndMountains();

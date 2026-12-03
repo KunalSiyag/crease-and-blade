@@ -5,8 +5,20 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
+export interface KineticBlurState {
+  /** Directional screen-space blur vector in UV units (e.g. -0.025..0.025) */
+  dirX: number;
+  dirY: number;
+  /** Radial zoom-smear intensity (0..1) centered on focusUv for plunges, finishers, kicks, ultimates */
+  radial: number;
+  /** Screen UV of the player focus anchor (0..1) so hero silhouette stays crisp while background & trail smear */
+  focusU: number;
+  focusV: number;
+}
+
 /**
- * Custom linear-HDR filmic grading pass for Crease & Blade:
+ * Custom linear-HDR filmic grading + directional kinetic motion-blur pass for Crease & Blade:
+ * - Focal-protected 9-tap directional + radial kinetic motion blur on slides, dashes, sword strikes, kicks & parkour
  * - Restrained warm golden-hour highlight / cool twilight-indigo shadow split-toning
  * - Soft widescreen vignette framing the 2.5D shrine road
  * - Dynamic radial chromatic aberration impact pulse (Parries, Snaps, Plunges, Ultimates)
@@ -18,6 +30,9 @@ const CinematicShrineGradeShader = {
     uTime: { value: 0 },
     uImpact: { value: 0 },
     uVignette: { value: 0.24 },
+    uBlurDir: { value: new THREE.Vector2(0, 0) },
+    uBlurRadial: { value: 0 },
+    uFocusUv: { value: new THREE.Vector2(0.5, 0.45) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -31,6 +46,9 @@ const CinematicShrineGradeShader = {
     uniform float uTime;
     uniform float uImpact;
     uniform float uVignette;
+    uniform vec2 uBlurDir;
+    uniform float uBlurRadial;
+    uniform vec2 uFocusUv;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
@@ -39,20 +57,70 @@ const CinematicShrineGradeShader = {
       return fract((p3.x + p3.y) * p3.z);
     }
 
+    // Interleaved gradient noise (Jorge Jimenez) eliminates banding across directional motion-blur taps
+    float ign(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    }
+
+    vec3 sampleScene(vec2 uv) {
+      return texture2D(tDiffuse, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+    }
+
     void main() {
       vec2 centered = vUv - 0.5;
       float radialDist = length(centered);
 
-      // Dynamic radial chromatic aberration only during combat impact pulses (0 at rest!)
+      // Focal-protected directional + radial kinetic motion blur (slides, slashes, kicks, wall-kicks, dashes)
+      vec2 fromFocus = vUv - uFocusUv;
+      float focusDist = length(fromFocus * vec2(1.22, 1.0));
+      // Keep the Ronin's silhouette crisp (0.18x blur at hero core) while periphery & trails streak smoothly
+      float focalWeight = mix(0.18, 1.02, smoothstep(0.08, 0.36, focusDist));
+
+      vec2 radialVec = fromFocus * (uBlurRadial * 0.024 * smoothstep(0.08, 0.68, focusDist));
+      vec2 totalBlurVec = uBlurDir * focalWeight + radialVec;
+      float rawLen = length(totalBlurVec);
+      if (rawLen > 0.020) {
+        totalBlurVec *= (0.020 / rawLen);
+      }
+      float blurLen = length(totalBlurVec);
+
       vec3 col;
-      if (uImpact > 0.002) {
+      if (blurLen > 0.0005) {
+        // 13-tap Gaussian-weighted directional/radial smear with IGN sub-step jitter (zero ghosting/banding)
+        float jitter = (ign(gl_FragCoord.xy + fract(uTime * 13.37) * 64.0) - 0.5) * 0.85;
+        vec3 acc = vec3(0.0);
+        float wSum = 0.0;
+        for (int i = -6; i <= 6; i++) {
+          float t = (float(i) + jitter) / 6.0;
+          float w = exp(-t * t * 1.85);
+          vec2 tapUv = vUv + totalBlurVec * t;
+          acc += sampleScene(tapUv) * w;
+          wSum += w;
+        }
+        col = acc / wSum;
+
+        // Subtle, refined kinetic edge fringe at peak speed (outer screen only)
+        float fringe = clamp((blurLen - 0.008) * 24.0, 0.0, 1.0) * 0.0012 * smoothstep(0.20, 0.72, focusDist);
+        if (fringe > 0.00015) {
+          vec2 fOff = normalize(totalBlurVec) * fringe;
+          col.r = mix(col.r, sampleScene(vUv + fOff).r, 0.26);
+          col.b = mix(col.b, sampleScene(vUv - fOff).b, 0.26);
+        }
+      } else if (uImpact > 0.002) {
         vec2 offset = centered * (0.0085 * uImpact * smoothstep(0.12, 0.72, radialDist));
-        float r = texture2D(tDiffuse, vUv + offset).r;
-        float g = texture2D(tDiffuse, vUv).g;
-        float b = texture2D(tDiffuse, vUv - offset).b;
+        float r = sampleScene(vUv + offset).r;
+        float g = sampleScene(vUv).g;
+        float b = sampleScene(vUv - offset).b;
         col = vec3(r, g, b);
       } else {
         col = texture2D(tDiffuse, vUv).rgb;
+      }
+
+      // Dynamic radial chromatic aberration during combat impact pulses even when blur is active
+      if (uImpact > 0.01 && blurLen > 0.00055) {
+        vec2 offset = centered * (0.0065 * uImpact * smoothstep(0.14, 0.75, radialDist));
+        col.r = mix(col.r, sampleScene(vUv + offset).r, 0.55);
+        col.b = mix(col.b, sampleScene(vUv - offset).b, 0.55);
       }
 
       // Gentle golden-hour split toning in linear HDR space (cool indigo shadows, warm amber sunlit highs)
@@ -66,10 +134,11 @@ const CinematicShrineGradeShader = {
       // Subtle warm crimson energy surge on major impact pulses
       col += vec3(0.075, 0.018, 0.010) * uImpact * smoothstep(0.25, 0.85, radialDist);
 
-      // Smooth widescreen filmic vignette (preserves full center readability!)
+      // Smooth widescreen filmic vignette (slight dynamic squeeze at high kinetic speed)
+      float speedVig = min(0.08, blurLen * 2.4);
       vec2 vigUv = centered * vec2(1.18, 1.05);
       float vig = smoothstep(0.38, 0.94, length(vigUv));
-      col *= 1.0 - vig * uVignette;
+      col *= 1.0 - vig * (uVignette + speedVig);
 
       // Ultra-subtle filmic grain (prevents 8-bit gradient banding across sunset sky & mist)
       float grain = (hash12(vUv * 1024.0 + fract(uTime * 17.3)) - 0.5) * 0.009;
@@ -147,7 +216,7 @@ export class CinematicPostPipeline {
     this.bloomPass.resolution.set(Math.max(1, width), Math.max(1, height));
   }
 
-  public render(dt: number, impactPulse: number): void {
+  public render(dt: number, impactPulse: number, kinetic?: KineticBlurState): void {
     if (!this.enabled) {
       this.renderer.render(this.scene, this.camera);
       return;
@@ -156,6 +225,14 @@ export class CinematicPostPipeline {
     this.bloomPass.strength = this.baseBloomStrength + impactPulse * 0.18;
     this.gradePass.uniforms.uTime.value = this.elapsed;
     this.gradePass.uniforms.uImpact.value = impactPulse;
+    if (kinetic) {
+      this.gradePass.uniforms.uBlurDir.value.set(kinetic.dirX, kinetic.dirY);
+      this.gradePass.uniforms.uBlurRadial.value = kinetic.radial;
+      this.gradePass.uniforms.uFocusUv.value.set(kinetic.focusU, kinetic.focusV);
+    } else {
+      this.gradePass.uniforms.uBlurDir.value.set(0, 0);
+      this.gradePass.uniforms.uBlurRadial.value = 0;
+    }
     this.composer.render();
   }
 

@@ -662,6 +662,7 @@ export class HazardManager {
       isDashing: boolean;
       isParrying: boolean;
       isWallRunning: boolean;
+      isSliding?: boolean;
     },
     callbacks: {
       onSpikeHitPlayer: (damage: number, hx: number, hz: number) => void;
@@ -738,6 +739,7 @@ export class HazardManager {
         saw.hitCooldown <= 0 &&
         player.y < 0.85 &&
         !player.isDashing &&
+        !player.isSliding &&
         !player.isWallRunning &&
         d < saw.radius + player.radius * 0.75
       ) {

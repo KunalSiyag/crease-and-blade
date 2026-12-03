@@ -22,11 +22,20 @@ export interface WorldBounds {
   maxZ: number;
 }
 
+export type TouchControlScale = 'normal' | 'large' | 'xl';
+
 export interface GameSettings {
   muted: boolean;
   screenShake: boolean;
   hitStop: boolean;
   quality: 'high' | 'medium';
+  reducedMotion: boolean;
+  leftHanded: boolean;
+  highContrast: boolean;
+  touchScale: TouchControlScale;
+  assistParry: boolean;
+  alwaysShowTouch: boolean;
+  haptics: boolean;
 }
 
 export interface StoryBeat {
@@ -127,8 +136,15 @@ export interface HudSnapshot {
   polygonSealed: boolean;
   snapCooldownFrac: number;
   parryCooldownFrac: number;
+  slideCooldownFrac: number;
+  kickCooldownFrac: number;
   isParrying: boolean;
   isWallRunning: boolean;
+  isSliding: boolean;
+  isDiveKicking: boolean;
+  wallKickReady: boolean;
+  enemyVaultReady: boolean;
+  parkourBadge: string | null;
   craneStormReady: boolean;
   ultimateReady: boolean;
   bossName: string | null;

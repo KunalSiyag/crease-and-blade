@@ -268,6 +268,63 @@ function createSoftCreaseMaterial(lifeFrac: number): THREE.ShaderMaterial {
   });
 }
 
+/**
+ * Custom GLSL Tapered Kinetic Smear Ribbon Shader:
+ * Produces silky high-speed motion trails for slides, sword lunges, shinobi kicks, and wall-kicks.
+ */
+function createKineticStreakMaterial(colorHex: number, coreHex = 0xfff8ec): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uProgress: { value: 0.0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uCore: { value: new THREE.Color(coreHex) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uCore;
+      varying vec2 vUv;
+
+      void main() {
+        // vUv.x = 0 (tail) -> 1 (leading tip), vUv.y = 0..1 across ribbon thickness
+        float across = abs(vUv.y - 0.5) * 2.0;
+        float headClip = 1.0 - smoothstep(0.86, 1.0, vUv.x);
+        float tailAdvance = smoothstep(uProgress * 0.92, min(1.0, uProgress * 0.92 + 0.34), vUv.x);
+        float taper = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159), 0.72);
+        float widthMask = smoothstep(taper, taper * 0.18, across);
+        float spine = exp(-pow(across / max(0.08, taper * 0.36), 2.0));
+        float lifeFade = pow(1.0 - uProgress, 1.25);
+
+        float alpha = (widthMask * 0.55 + spine * 0.65) * headClip * tailAdvance * lifeFade;
+        if (alpha < 0.01) discard;
+
+        vec3 col = mix(uColor * 1.12, uCore * 1.35, clamp(spine * 0.85, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+interface KineticStreak {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  age: number;
+  maxAge: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
 interface SlashArc {
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
@@ -356,6 +413,7 @@ export interface FloatingNumber {
 export class VfxManager {
   private scene: THREE.Scene;
   private slashArcs: SlashArc[] = [];
+  private kineticStreaks: KineticStreak[] = [];
   private shockRings: ShockRing[] = [];
   private dashGhosts: DashGhost[] = [];
   private inkDecals: GroundInkDecal[] = [];
@@ -446,6 +504,162 @@ export class VfxManager {
       startScale: 0.90,
       endScale: 1.18,
     });
+
+    // Tangential 3D kinetic blade-smear streaks reinforcing directional motion blur
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const tanSign = comboStep === 1 ? -1 : 1;
+    const tanX = Math.cos(yaw) * tanSign;
+    const tanZ = -Math.sin(yaw) * tanSign;
+    this.spawnKineticStreak(
+      x + fwdX * (radius * 0.55),
+      comboStep === 2 ? 1.08 : 1.18,
+      z + fwdZ * (radius * 0.55),
+      tanX * 0.82 + fwdX * 0.45,
+      comboStep === 0 ? -0.18 : 0.16,
+      tanZ * 0.82 + fwdZ * 0.45,
+      radius * (comboStep === 2 ? 1.25 : 0.92),
+      comboStep === 2 ? 0.42 : 0.28,
+      colorHex,
+      comboStep === 2 ? 0.24 : 0.18
+    );
+  }
+
+  /** Spawn a sleek 3D directional kinetic motion-blur streak ribbon along a 3D velocity vector */
+  public spawnKineticStreak(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirY: number,
+    dirZ: number,
+    length = 2.4,
+    width = 0.26,
+    colorHex = 0xffede0,
+    duration = 0.22
+  ): void {
+    const dir = new THREE.Vector3(dirX, dirY, dirZ);
+    if (dir.lengthSq() < 1e-5) dir.set(1, 0, 0);
+    else dir.normalize();
+
+    const geo = new THREE.PlaneGeometry(length, width, 6, 1);
+    const mat = createKineticStreakMaterial(colorHex, 0xfffaf0);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+
+    // Orient plane's +X along dir, tilted gently toward 2.5D camera so streak reads cleanly from front-above
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+    mesh.quaternion.copy(q);
+    mesh.rotateX(0.55);
+
+    this.scene.add(mesh);
+    this.kineticStreaks.push({
+      mesh,
+      mat,
+      age: 0,
+      maxAge: duration,
+      vx: dir.x * 2.8,
+      vy: dir.y * 2.2,
+      vz: dir.z * 2.8,
+    });
+  }
+
+  /** Ground-skimming kinetic slipstream ribbons & cobblestone sparks for Kinetic Slide */
+  public spawnSlideSmear(x: number, y: number, z: number, dirX: number, dirZ: number): void {
+    const len = Math.max(0.01, Math.hypot(dirX, dirZ));
+    const nx = dirX / len;
+    const nz = dirZ / len;
+    const sideX = -nz;
+    const sideZ = nx;
+
+    for (const s of [-0.32, 0.32]) {
+      this.spawnKineticStreak(
+        x - nx * 0.45 + sideX * s,
+        Math.max(0.14, y + 0.18),
+        z - nz * 0.45 + sideZ * s,
+        nx,
+        0.04,
+        nz,
+        2.1,
+        0.22,
+        s < 0 ? 0xf5e5cc : 0xe84836,
+        0.21
+      );
+    }
+    this.spawnPaperShards(x - nx * 0.35, Math.max(0.12, y + 0.12), z - nz * 0.35, 3, false);
+  }
+
+  /** Dynamic martial arts crescent & radial burst for Shinobi Kick, Enemy Vault-Kick & Air Dive-Kick */
+  public spawnKickBurst(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    isDive = false,
+    colorHex = 0xf4b644
+  ): void {
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+
+    // Tapered kinetic kick crescent
+    const r = isDive ? 2.1 : 1.75;
+    const geo = buildTaperedSlashGeometry(r * 0.36, r, Math.PI * 0.92, 28);
+    const mat = createSwordSlashMaterial(colorHex, 0xfff9ee);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x + fwdX * 0.35, Math.max(0.55, y + 0.85), z + fwdZ * 0.35);
+    mesh.rotation.y = yaw - Math.PI / 2;
+    mesh.rotation.x = isDive ? 0.72 : 0.36;
+    mesh.rotation.z = isDive ? -0.42 : 0.28;
+    this.scene.add(mesh);
+    this.slashArcs.push({
+      mesh,
+      mat,
+      age: 0,
+      maxAge: isDive ? 0.28 : 0.24,
+      startScale: 0.75,
+      endScale: 1.24,
+    });
+
+    this.spawnKineticStreak(
+      x + fwdX * 0.5,
+      Math.max(0.45, y + 0.8),
+      z + fwdZ * 0.5,
+      fwdX,
+      isDive ? -0.68 : 0.14,
+      fwdZ,
+      isDive ? 3.1 : 2.3,
+      isDive ? 0.36 : 0.26,
+      colorHex,
+      0.22
+    );
+    this.spawnShockRing(x + fwdX * 0.45, z + fwdZ * 0.45, 0.22, isDive ? 2.4 : 1.65, colorHex, 0.24);
+    this.spawnPaperShards(x + fwdX * 0.5, Math.max(0.3, y + 0.8), z + fwdZ * 0.5, isDive ? 11 : 7, true);
+  }
+
+  /** Explosive wall-kick ink burst oriented flush against the kicked wall surface */
+  public spawnWallKickBurst(
+    x: number,
+    y: number,
+    z: number,
+    reboundX: number,
+    reboundZ: number
+  ): void {
+    const mat = createSoftShockwaveMaterial(0xf5be4f);
+    const mesh = new THREE.Mesh(this.sharedQuadGeo, mat);
+    mesh.position.set(x, Math.max(0.7, y + 0.5), z);
+    // Tilt shockwave vertically to align with either north/south wall or east/west gate wall
+    if (Math.abs(reboundZ) >= Math.abs(reboundX)) {
+      mesh.rotation.x = Math.PI * 0.5;
+    } else {
+      mesh.rotation.z = Math.PI * 0.5;
+    }
+    mesh.scale.setScalar(1.85);
+    this.scene.add(mesh);
+    this.shockRings.push({ mesh, mat, age: 0, maxAge: 0.28, startR: 0.28, endR: 2.05 });
+
+    this.spawnKineticStreak(x, Math.max(0.6, y + 0.6), z, reboundX, 0.85, reboundZ, 2.8, 0.32, 0xffd268, 0.25);
+    this.spawnKineticStreak(x, Math.max(0.4, y + 0.35), z, reboundX, 0.45, reboundZ, 2.1, 0.22, 0xff4c3d, 0.22);
+    this.spawnPaperShards(x, Math.max(0.6, y + 0.6), z, 12, true);
   }
 
   /** Soft feathered radial shockwave ripple on ground */
@@ -825,6 +1039,12 @@ export class VfxManager {
       s.mat.dispose();
     }
     this.slashArcs = [];
+    for (const k of this.kineticStreaks) {
+      this.scene.remove(k.mesh);
+      k.mesh.geometry.dispose();
+      k.mat.dispose();
+    }
+    this.kineticStreaks = [];
     for (const r of this.shockRings) {
       this.scene.remove(r.mesh);
       r.mat.dispose();
@@ -867,6 +1087,24 @@ export class VfxManager {
         const sc = s.startScale + (s.endScale - s.startScale) * (1 - Math.pow(1 - t, 3));
         const flipZ = s.mesh.scale.z < 0 ? -1 : 1;
         s.mesh.scale.set(sc, sc, sc * flipZ);
+      }
+    }
+
+    // 3D directional kinetic motion-blur streaks
+    for (let i = this.kineticStreaks.length - 1; i >= 0; i--) {
+      const k = this.kineticStreaks[i];
+      k.age += dt;
+      const t = k.age / k.maxAge;
+      if (t >= 1) {
+        this.scene.remove(k.mesh);
+        k.mesh.geometry.dispose();
+        k.mat.dispose();
+        this.kineticStreaks.splice(i, 1);
+      } else {
+        k.mat.uniforms.uProgress.value = t;
+        k.mesh.position.x += k.vx * dt;
+        k.mesh.position.y += k.vy * dt;
+        k.mesh.position.z += k.vz * dt;
       }
     }
 

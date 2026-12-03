@@ -184,6 +184,58 @@ export class SoundEngine {
     }
   }
 
+  /** Kinetic ground slide swoosh + stone grit scrape */
+  public playSlide(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.32);
+  }
+
+  /** Crisp shinobi martial arts kick / wall-kick / enemy vault-kick */
+  public playKick(heavy = false): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 260 : 340, now);
+    osc.frequency.exponentialRampToValueAtTime(heavy ? 58 : 88, now + (heavy ? 0.14 : 0.095));
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.32 : 0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.16 : 0.105));
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    if (this.noiseBuffer) {
+      const snap = ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(heavy ? 1100 : 1650, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(heavy ? 0.20 : 0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      snap.connect(hp).connect(ng).connect(ctx.destination);
+      snap.start(now);
+      snap.stop(now + 0.085);
+    }
+  }
+
   /** Satisfying meaty impact crunch when hitting an enemy */
   public playHit(heavy = false): void {
     const ctx = this.ensureCtx();

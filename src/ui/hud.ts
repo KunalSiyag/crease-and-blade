@@ -11,7 +11,10 @@ export interface HudCallbacks {
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onTouchMove: (x: number, z: number) => void;
   onTouchSlash: () => void;
+  onTouchSlashHold: (held: boolean) => void;
   onTouchJump: () => void;
+  onTouchSlide: () => void;
+  onTouchKick: () => void;
   onTouchDash: () => void;
   onTouchParry: () => void;
   onTouchSnap: () => void;
@@ -27,6 +30,8 @@ const DASH_SVG = `<svg viewBox="0 0 40 40" fill="none"><path d="M6 15H17M4 21H15
 const PARRY_SVG = `<svg viewBox="0 0 40 40" fill="none"><path d="M11 29L29 11" stroke="#1b1512" stroke-width="3.2" stroke-linecap="round"/><path d="M11 11L29 29" stroke="#d92b24" stroke-width="2.8" stroke-linecap="round"/><circle cx="20" cy="20" r="5" fill="#fff5eb" stroke="#d99b38" stroke-width="2.2"/><path d="M20 6V10M20 30V34M6 20H10M30 20H34" stroke="#d99b38" stroke-width="2" stroke-linecap="round"/></svg>`;
 const SNAP_SVG = `<svg viewBox="0 0 40 40" fill="none"><polygon points="20,7 33,28 7,28" fill="#fff5eb" stroke="#1b1512" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 7L20 28M12 18L28 18" stroke="#d92b24" stroke-width="2.2" stroke-linecap="round"/><path d="M14 5L17 9M26 5L23 9" stroke="#d92b24" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 const CRANE_SVG = `<svg viewBox="0 0 40 40" fill="none"><polygon points="6,19 20,14 34,11 25,22 31,29 18,24 11,30 14,21" fill="#fff5eb" stroke="#1b1512" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 21L26 16" stroke="#d92b24" stroke-width="2" stroke-linecap="round"/></svg>`;
+const SLIDE_SVG = `<svg viewBox="0 0 40 40" fill="none"><path d="M6 27H24L33 21" stroke="#d92b24" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 21H21L28 16" stroke="#1b1512" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 31H34" stroke="#1b1512" stroke-width="2.2" stroke-linecap="round"/><circle cx="29" cy="13" r="3" fill="#fff5eb" stroke="#1b1512" stroke-width="2"/></svg>`;
+const KICK_SVG = `<svg viewBox="0 0 40 40" fill="none"><path d="M9 29L22 18L33 13" stroke="#1b1512" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 11C24 10 31 15 33 23" stroke="#d92b24" stroke-width="2.8" stroke-linecap="round"/><path d="M26 9L34 12L30 19" stroke="#d99b38" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const FLASH_SVG = `<svg viewBox="0 0 40 40" fill="none"><path d="M20 5L23 16L35 13L25 21L34 29L22 25L20 35L17 25L6 29L15 21L5 13L17 16L20 5Z" fill="#d92b24" stroke="#1b1512" stroke-width="2" stroke-linejoin="round"/><circle cx="20" cy="20" r="4" fill="#fff6d4"/></svg>`;
 
 export class HudController {
@@ -35,6 +40,8 @@ export class HudController {
   private cb: HudCallbacks;
 
   private hudLayer: HTMLDivElement;
+  private topRightLayer: HTMLDivElement;
+  private muteBtn: HTMLButtonElement | null = null;
   private overlayLayer: HTMLDivElement;
   private touchLayer: HTMLDivElement;
 
@@ -47,9 +54,16 @@ export class HudController {
   private slideIdx = 0;
   private slideTimer: number | null = null;
 
-  // Entry menu subview & codex selection state
+  // Entry menu subview, pause accessibility tab & codex selection state
   private titleSubView: TitleSubView = 'main';
+  private pauseTab: 'menu' | 'a11y' = 'menu';
   private codexIdx = 0;
+
+  // Cached touch button elements (updated in place so active multi-touch captures never break!)
+  private touchButtons = new Map<string, HTMLButtonElement>();
+  private touchDashBadge: HTMLSpanElement | null = null;
+  private touchJumpBadge: HTMLSpanElement | null = null;
+  private touchSnapBadge: HTMLSpanElement | null = null;
 
   constructor(root: HTMLElement, cb: HudCallbacks) {
     this.root = root;
@@ -65,6 +79,33 @@ export class HudController {
 
     this.hudLayer = document.createElement('div');
     this.root.appendChild(this.hudLayer);
+
+    // Persistent top-right utility buttons (never recreated on HUD ticks so clicks/taps never drop!)
+    this.topRightLayer = document.createElement('div');
+    this.topRightLayer.className = 'hud-top-right';
+    this.topRightLayer.style.display = 'none';
+    this.topRightLayer.innerHTML = `
+      <button class="icon-btn" id="btn-a11y" title="Controls & Accessibility" aria-label="Controls and Accessibility Settings">調</button>
+      <button class="icon-btn" id="btn-mute" title="Mute / Unmute (M)" aria-label="Mute audio">♪</button>
+      <button class="icon-btn" id="btn-pause" title="Pause (Esc)" aria-label="Pause game">❚❚</button>
+    `;
+    this.muteBtn = this.topRightLayer.querySelector<HTMLButtonElement>('#btn-mute');
+    this.topRightLayer.querySelector('#btn-a11y')?.addEventListener('click', () => {
+      const s = this.lastSnap;
+      if (!s) return;
+      this.pauseTab = 'a11y';
+      if (s.phase === 'playing') this.cb.onResume();
+      else this.renderOverlay(s);
+    });
+    this.muteBtn?.addEventListener('click', () => {
+      const s = this.lastSnap;
+      if (s) this.cb.onUpdateSettings({ muted: !s.muted });
+    });
+    this.topRightLayer.querySelector('#btn-pause')?.addEventListener('click', () => {
+      this.pauseTab = 'menu';
+      this.cb.onResume();
+    });
+    this.root.appendChild(this.topRightLayer);
 
     this.touchLayer = document.createElement('div');
     this.touchLayer.className = 'touch-controls';
@@ -125,14 +166,101 @@ export class HudController {
     this.startCarouselAutoplay();
   }
 
+  private syncAccessibilityClasses(st: GameSettings): void {
+    this.root.classList.toggle('hc-mode', st.highContrast);
+    this.root.classList.toggle('reduced-motion', st.reducedMotion);
+    this.root.classList.toggle('left-handed', st.leftHanded);
+    this.root.classList.toggle('touch-force', st.alwaysShowTouch);
+    this.root.dataset.touchScale = st.touchScale;
+    this.touchLayer.classList.toggle('left-handed', st.leftHanded);
+  }
+
+  private syncTouchControlStates(s: HudSnapshot): void {
+    const dashBtn = this.touchButtons.get('dash');
+    if (dashBtn) dashBtn.classList.toggle('dimmed', s.dashCharges === 0);
+    if (this.touchDashBadge) {
+      this.touchDashBadge.textContent = `${s.dashCharges}`;
+    }
+
+    const slideBtn = this.touchButtons.get('slide');
+    if (slideBtn) {
+      slideBtn.classList.toggle('active-glow', s.isSliding);
+      slideBtn.classList.toggle('dimmed', !s.isSliding && s.slideCooldownFrac < 0.99);
+    }
+
+    const kickBtn = this.touchButtons.get('kick');
+    if (kickBtn) {
+      kickBtn.classList.toggle('ready-gold', s.enemyVaultReady || s.isDiveKicking);
+      kickBtn.classList.toggle('dimmed', !s.isDiveKicking && s.kickCooldownFrac < 0.99);
+    }
+
+    const jumpBtn = this.touchButtons.get('jump');
+    if (jumpBtn) {
+      const specialJump = s.isWallRunning || s.wallKickReady || s.enemyVaultReady;
+      jumpBtn.classList.toggle('ready-gold', specialJump);
+      if (this.touchJumpBadge) {
+        this.touchJumpBadge.textContent = s.isWallRunning
+          ? 'VAULT'
+          : s.enemyVaultReady
+            ? 'VAULT'
+            : s.wallKickReady
+              ? 'WALL'
+              : '';
+        this.touchJumpBadge.classList.toggle('show', specialJump);
+      }
+    }
+
+    const parryBtn = this.touchButtons.get('parry');
+    if (parryBtn) {
+      parryBtn.classList.toggle('ready-gold', s.isParrying);
+      parryBtn.classList.toggle('dimmed', !s.isParrying && s.parryCooldownFrac < 0.99);
+    }
+
+    const snapBtn = this.touchButtons.get('snap');
+    if (snapBtn) {
+      snapBtn.classList.toggle('ready-seal', s.polygonSealed);
+      snapBtn.classList.toggle('dimmed', !s.polygonSealed && s.activeCreases === 0);
+      if (this.touchSnapBadge) {
+        this.touchSnapBadge.textContent = s.polygonSealed
+          ? 'SEAL!'
+          : s.activeCreases > 0
+            ? `${s.activeCreases}`
+            : '';
+        this.touchSnapBadge.classList.toggle('show', s.polygonSealed || s.activeCreases > 0);
+      }
+    }
+
+    const craneBtn = this.touchButtons.get('crane');
+    if (craneBtn) {
+      craneBtn.classList.toggle('ready-spirit', s.craneStormReady);
+      craneBtn.classList.toggle('dimmed', !s.craneStormReady);
+    }
+
+    const ultBtn = this.touchButtons.get('ult');
+    if (ultBtn) {
+      ultBtn.classList.toggle('ready-ult', s.ultimateReady);
+      ultBtn.classList.toggle('dimmed', !s.ultimateReady);
+    }
+  }
+
   public render(snap: HudSnapshot): void {
     this.lastSnap = snap;
+    this.syncAccessibilityClasses(snap.settings);
     const inRun =
       snap.phase === 'playing' ||
       snap.phase === 'story' ||
       snap.phase === 'paused' ||
       snap.phase === 'upgrading';
     this.touchLayer.classList.toggle('active', snap.phase === 'playing');
+    if (snap.phase === 'playing') {
+      this.syncTouchControlStates(snap);
+    }
+
+    this.topRightLayer.style.display = inRun ? 'flex' : 'none';
+    if (this.muteBtn) {
+      this.muteBtn.textContent = snap.muted ? '✕' : '♪';
+      this.muteBtn.setAttribute('aria-label', snap.muted ? 'Unmute audio' : 'Mute audio');
+    }
 
     if (inRun) {
       this.renderActiveHud(snap);
@@ -205,7 +333,7 @@ export class HudController {
         <div class="meta-strip">
           <span class="ink-pill">${s.chapterTitle}</span>
           ${s.lockedInArena ? `<span class="ink-pill crimson">FOES ${s.enemiesRemaining}</span>` : `<span class="ink-pill">ROAD OPEN</span>`}
-          ${s.isWallRunning ? `<span class="ink-pill gold">WALL-SPRINT</span>` : ''}
+          ${s.isWallRunning ? `<span class="ink-pill gold">WALL-SPRINT</span>` : s.parkourBadge ? `<span class="ink-pill gold">${s.parkourBadge}</span>` : ''}
           <span class="ink-pill">SCORE ${s.score.toLocaleString()}</span>
         </div>
         ${s.combo >= 2 ? `<div class="combo-badge">×${s.combo} COMBO</div>` : ''}
@@ -226,10 +354,7 @@ export class HudController {
         ${s.waveBanner ? `<div class="wave-banner">${s.waveBanner}</div>` : ''}
       </div>
 
-      <div class="hud-top-right">
-        <button class="icon-btn" id="btn-mute" title="Mute / Unmute (M)">${s.muted ? '✕' : '♪'}</button>
-        <button class="icon-btn" id="btn-pause" title="Pause (Esc)">❚❚</button>
-      </div>
+
 
       ${
         s.advanceEastPrompt
@@ -258,8 +383,17 @@ export class HudController {
                 <span class="skill-key">LMB · SLASH</span>
               </div>
               <div class="skill-slot">
-                <div class="skill-circle${s.isWallRunning ? ' ready-gold' : ''}">${JUMP_SVG}</div>
+                ${s.enemyVaultReady ? `<div class="seal-callout gold">VAULT!</div>` : s.wallKickReady ? `<div class="seal-callout gold">WALL-KICK</div>` : ''}
+                <div class="skill-circle${s.isWallRunning || s.wallKickReady || s.enemyVaultReady ? ' ready-gold' : ''}">${JUMP_SVG}</div>
                 <span class="skill-key">SPACE · JUMP</span>
+              </div>
+              <div class="skill-slot">
+                <div class="skill-circle${s.isSliding ? ' ready-seal' : s.slideCooldownFrac < 0.99 ? ' dimmed' : ''}">${SLIDE_SVG}</div>
+                <span class="skill-key">C · SLIDE</span>
+              </div>
+              <div class="skill-slot">
+                <div class="skill-circle${s.isDiveKicking || s.enemyVaultReady ? ' ready-gold' : s.kickCooldownFrac < 0.99 ? ' dimmed' : ''}">${KICK_SVG}</div>
+                <span class="skill-key">V · KICK</span>
               </div>
               <div class="skill-slot">
                 <div class="skill-circle${s.dashCharges === 0 ? ' dimmed' : ''}">
@@ -302,10 +436,7 @@ export class HudController {
       }
     `;
 
-    this.hudLayer
-      .querySelector('#btn-mute')
-      ?.addEventListener('click', () => this.cb.onUpdateSettings({ muted: !s.muted }));
-    this.hudLayer.querySelector('#btn-pause')?.addEventListener('click', () => this.cb.onResume());
+
   }
 
   private renderOverlay(s: HudSnapshot): void {
@@ -393,13 +524,23 @@ export class HudController {
     }
 
     if (s.phase === 'paused') {
+      const showA11y = this.pauseTab === 'a11y';
       this.overlayLayer.innerHTML = `
         <div class="overlay">
-          <div class="scroll-panel compact">
-            <div class="hanko-stamp">休</div>
-            <h2 class="game-title" style="font-size:32px">PAUSED</h2>
+          <div class="scroll-panel ${showA11y ? 'a11y-panel' : 'compact'}">
+            <div class="hanko-stamp">${showA11y ? '調' : '休'}</div>
+            <h2 class="game-title" style="font-size:28px">${showA11y ? 'CONTROLS & ACCESSIBILITY' : 'PAUSED'}</h2>
             <p class="subtitle">${s.chapterTitle} · Score ${s.score.toLocaleString()}</p>
-            <div class="btn-row" style="margin-top:24px">
+            <div class="pause-tabs">
+              <button class="pause-tab-btn${!showA11y ? ' active' : ''}" id="ptab-menu">Journey</button>
+              <button class="pause-tab-btn${showA11y ? ' active' : ''}" id="ptab-a11y">Touch &amp; Accessibility</button>
+            </div>
+            ${
+              showA11y
+                ? `<div class="settings-list pause-settings-scroll">${this.renderSettingsRowsHtml(s.settings)}</div>`
+                : ''
+            }
+            <div class="btn-row" style="margin-top:20px">
               <button class="wood-btn" id="btn-resume">Resume</button>
               <button class="wood-btn secondary" id="btn-restart">Restart Act</button>
               <button class="wood-btn secondary" id="btn-menu">Title Menu</button>
@@ -407,13 +548,35 @@ export class HudController {
           </div>
         </div>
       `;
-      this.overlayLayer.querySelector('#btn-resume')?.addEventListener('click', () => this.cb.onResume());
+      this.overlayLayer.querySelector('#ptab-menu')?.addEventListener('click', () => {
+        this.pauseTab = 'menu';
+        if (this.lastSnap) this.renderOverlay(this.lastSnap);
+      });
+      this.overlayLayer.querySelector('#ptab-a11y')?.addEventListener('click', () => {
+        this.pauseTab = 'a11y';
+        if (this.lastSnap) this.renderOverlay(this.lastSnap);
+      });
+      if (showA11y) {
+        this.bindSettingsControls(this.overlayLayer, s, () => {
+          if (this.lastSnap) this.renderOverlay(this.lastSnap);
+        });
+      }
+      this.overlayLayer.querySelector('#btn-resume')?.addEventListener('click', () => {
+        this.pauseTab = 'menu';
+        this.cb.onResume();
+      });
       this.overlayLayer
         .querySelector('#btn-restart')
-        ?.addEventListener('click', () => this.cb.onStartChapter(s.chapterIndex));
+        ?.addEventListener('click', () => {
+          this.pauseTab = 'menu';
+          this.cb.onStartChapter(s.chapterIndex);
+        });
       this.overlayLayer
         .querySelector('#btn-menu')
-        ?.addEventListener('click', () => this.cb.onReturnTitle());
+        ?.addEventListener('click', () => {
+          this.pauseTab = 'menu';
+          this.cb.onReturnTitle();
+        });
       return;
     }
 
@@ -637,42 +800,14 @@ export class HudController {
         </div>
       `;
     } else if (this.titleSubView === 'settings') {
-      const st = s.settings;
       subModal = `
-        <div class="menu-subpanel">
+        <div class="menu-subpanel settings-subpanel">
           <div class="subpanel-head">
-            <h3>SHRINE SETTINGS</h3>
-            <button class="close-sub" id="btn-close-sub">✕</button>
+            <h3>SHRINE &amp; ACCESSIBILITY SETTINGS</h3>
+            <button class="close-sub" id="btn-close-sub" aria-label="Close settings">✕</button>
           </div>
-          <div class="settings-list">
-            <label class="setting-row">
-              <div>
-                <div class="setting-name">Sound &amp; Koto Audio</div>
-                <div class="setting-desc">Procedural woodblock slashes, paper folds, and taiko impacts</div>
-              </div>
-              <button class="toggle-pill${!st.muted ? ' on' : ''}" id="set-audio">${!st.muted ? 'ON' : 'MUTED'}</button>
-            </label>
-            <label class="setting-row">
-              <div>
-                <div class="setting-name">Camera Screen Shake</div>
-                <div class="setting-desc">Dynamic recoil on heavy katana finishers and Sealed Snaps</div>
-              </div>
-              <button class="toggle-pill${st.screenShake ? ' on' : ''}" id="set-shake">${st.screenShake ? 'ON' : 'OFF'}</button>
-            </label>
-            <label class="setting-row">
-              <div>
-                <div class="setting-name">Combat Hit-Stop</div>
-                <div class="setting-desc">Crisp micro-freeze frames on decisive blade impacts</div>
-              </div>
-              <button class="toggle-pill${st.hitStop ? ' on' : ''}" id="set-hitstop">${st.hitStop ? 'ON' : 'OFF'}</button>
-            </label>
-            <label class="setting-row">
-              <div>
-                <div class="setting-name">Render Quality</div>
-                <div class="setting-desc">Shadow map resolution and high-DPI crisp ink outlines</div>
-              </div>
-              <button class="toggle-pill${st.quality === 'high' ? ' on' : ''}" id="set-quality">${st.quality.toUpperCase()}</button>
-            </label>
+          <div class="settings-list settings-scroll">
+            ${this.renderSettingsRowsHtml(s.settings)}
           </div>
         </div>
       `;
@@ -719,13 +854,14 @@ export class HudController {
 
           <div class="entry-controls-mini">
             <div><strong>WASD / Arrows</strong> Move 2.5D</div>
-            <div><strong>SPACE</strong> Jump · Wall-Sprint</div>
+            <div><strong>SPACE</strong> Jump · Wall-Kick · Vault</div>
+            <div><strong>C / CTRL</strong> Kinetic Slide · Vault</div>
+            <div><strong>V / X</strong> Kick · Enemy Vault · Dive</div>
             <div><strong>LMB / J</strong> Slash · S+LMB Plunge</div>
             <div><strong>SHIFT / K</strong> Fold-Dash</div>
             <div><strong>Q</strong> Ink Parry &amp; Deflect</div>
             <div><strong>RMB / E</strong> Snap Polygon Seal</div>
-            <div><strong>R</strong> Crane Storm (50)</div>
-            <div><strong>F</strong> Thousand-Fold (100)</div>
+            <div><strong>R / F</strong> Crane Storm · Flash</div>
           </div>
         </aside>
 
@@ -773,103 +909,333 @@ export class HudController {
       });
     });
 
-    this.overlayLayer.querySelector('#set-audio')?.addEventListener('click', () => {
-      const next = !s.settings.muted;
-      this.cb.onUpdateSettings({ muted: next });
+    this.bindSettingsControls(this.overlayLayer, s, () => {
       if (this.lastSnap) this.renderEntryMenu(this.lastSnap);
     });
-    this.overlayLayer.querySelector('#set-shake')?.addEventListener('click', () => {
+  }
+
+  private renderSettingsRowsHtml(st: GameSettings): string {
+    return `
+      <div class="settings-group-label">ACCESSIBILITY &amp; PHONE CONTROLS</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Reduced Motion</div>
+          <div class="setting-desc">Disables kinetic motion blur, camera zoom punches, and screen shake</div>
+        </div>
+        <button class="toggle-pill${st.reducedMotion ? ' on' : ''}" id="set-reduced" aria-pressed="${st.reducedMotion}">${st.reducedMotion ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">High-Contrast HUD</div>
+          <div class="setting-desc">High-legibility borders, deep solid badges, and bright touch outlines</div>
+        </div>
+        <button class="toggle-pill${st.highContrast ? ' on' : ''}" id="set-contrast" aria-pressed="${st.highContrast}">${st.highContrast ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Parry &amp; Parkour Assist</div>
+          <div class="setting-desc">Wider Parry timing (0.68s), larger Wall-Kick &amp; Enemy Vault reach, touch auto-aim</div>
+        </div>
+        <button class="toggle-pill${st.assistParry ? ' on' : ''}" id="set-assist" aria-pressed="${st.assistParry}">${st.assistParry ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Touch Layout Hand</div>
+          <div class="setting-desc">Mirror floating thumbstick and action arc for left-handed thumb play</div>
+        </div>
+        <button class="toggle-pill${st.leftHanded ? ' on' : ''}" id="set-handed">${st.leftHanded ? 'LEFT-HAND' : 'RIGHT-HAND'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Touch Button Size</div>
+          <div class="setting-desc">Enlarge mobile touch buttons for comfortable reach and accuracy</div>
+        </div>
+        <button class="toggle-pill${st.touchScale !== 'normal' ? ' on' : ''}" id="set-tscale">${st.touchScale.toUpperCase()}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">On-Screen Touch Pad</div>
+          <div class="setting-desc">Auto-detect touch screens or keep virtual controls always visible</div>
+        </div>
+        <button class="toggle-pill${st.alwaysShowTouch ? ' on' : ''}" id="set-showtouch" aria-pressed="${st.alwaysShowTouch}">${st.alwaysShowTouch ? 'ALWAYS ON' : 'AUTO'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Haptic Vibration</div>
+          <div class="setting-desc">Gentle tactile pulse on parries, kicks, slides, and impacts on phones</div>
+        </div>
+        <button class="toggle-pill${st.haptics ? ' on' : ''}" id="set-haptics" aria-pressed="${st.haptics}">${st.haptics ? 'ON' : 'OFF'}</button>
+      </div>
+
+      <div class="settings-group-label">AUDIO &amp; VISUALS</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Sound &amp; Koto Audio</div>
+          <div class="setting-desc">Procedural woodblock slashes, slides, kicks, and taiko impacts</div>
+        </div>
+        <button class="toggle-pill${!st.muted ? ' on' : ''}" id="set-audio" aria-pressed="${!st.muted}">${!st.muted ? 'ON' : 'MUTED'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Camera Screen Shake</div>
+          <div class="setting-desc">Dynamic recoil on heavy katana finishers and Sealed Snaps</div>
+        </div>
+        <button class="toggle-pill${st.screenShake ? ' on' : ''}" id="set-shake" aria-pressed="${st.screenShake}">${st.screenShake ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Combat Hit-Stop</div>
+          <div class="setting-desc">Crisp micro-freeze frames on decisive blade &amp; dive-kick impacts</div>
+        </div>
+        <button class="toggle-pill${st.hitStop ? ' on' : ''}" id="set-hitstop" aria-pressed="${st.hitStop}">${st.hitStop ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Render Quality</div>
+          <div class="setting-desc">HDR lighting shaders, motion blur, bloom &amp; shadow resolution</div>
+        </div>
+        <button class="toggle-pill${st.quality === 'high' ? ' on' : ''}" id="set-quality">${st.quality.toUpperCase()}</button>
+      </div>
+    `;
+  }
+
+  private bindSettingsControls(
+    container: HTMLElement,
+    s: HudSnapshot,
+    rerender: () => void
+  ): void {
+    const scaleCycle: Array<'normal' | 'large' | 'xl'> = ['normal', 'large', 'xl'];
+
+    container.querySelector('#set-reduced')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ reducedMotion: !s.settings.reducedMotion });
+      rerender();
+    });
+    container.querySelector('#set-contrast')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ highContrast: !s.settings.highContrast });
+      rerender();
+    });
+    container.querySelector('#set-assist')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ assistParry: !s.settings.assistParry });
+      rerender();
+    });
+    container.querySelector('#set-handed')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ leftHanded: !s.settings.leftHanded });
+      rerender();
+    });
+    container.querySelector('#set-tscale')?.addEventListener('click', () => {
+      const idx = scaleCycle.indexOf(s.settings.touchScale);
+      const next = scaleCycle[(idx + 1) % scaleCycle.length];
+      this.cb.onUpdateSettings({ touchScale: next });
+      rerender();
+    });
+    container.querySelector('#set-showtouch')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ alwaysShowTouch: !s.settings.alwaysShowTouch });
+      rerender();
+    });
+    container.querySelector('#set-haptics')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ haptics: !s.settings.haptics });
+      rerender();
+    });
+    container.querySelector('#set-audio')?.addEventListener('click', () => {
+      this.cb.onUpdateSettings({ muted: !s.settings.muted });
+      rerender();
+    });
+    container.querySelector('#set-shake')?.addEventListener('click', () => {
       this.cb.onUpdateSettings({ screenShake: !s.settings.screenShake });
-      if (this.lastSnap) this.renderEntryMenu(this.lastSnap);
+      rerender();
     });
-    this.overlayLayer.querySelector('#set-hitstop')?.addEventListener('click', () => {
+    container.querySelector('#set-hitstop')?.addEventListener('click', () => {
       this.cb.onUpdateSettings({ hitStop: !s.settings.hitStop });
-      if (this.lastSnap) this.renderEntryMenu(this.lastSnap);
+      rerender();
     });
-    this.overlayLayer.querySelector('#set-quality')?.addEventListener('click', () => {
+    container.querySelector('#set-quality')?.addEventListener('click', () => {
       this.cb.onUpdateSettings({ quality: s.settings.quality === 'high' ? 'medium' : 'high' });
-      if (this.lastSnap) this.renderEntryMenu(this.lastSnap);
+      rerender();
     });
   }
 
   private buildTouchControls(): void {
     this.touchLayer.innerHTML = `
-      <div class="touch-stick" id="touch-stick"><div class="touch-knob" id="touch-knob"></div></div>
-      <div class="touch-btns">
-        <button class="touch-action mini" id="t-crane">CRANE</button>
-        <button class="touch-action mini" id="t-ult">FLASH</button>
-        <button class="touch-action" id="t-parry">PARRY</button>
-        <button class="touch-action" id="t-snap">SNAP</button>
-        <button class="touch-action" id="t-jump">JUMP</button>
-        <button class="touch-action" id="t-dash">DASH</button>
-        <button class="touch-action primary" id="t-slash">SLASH</button>
+      <div class="touch-move-zone" id="touch-zone" role="region" aria-label="Movement thumbstick">
+        <div class="touch-stick" id="touch-stick">
+          <div class="touch-stick-cross"></div>
+          <div class="touch-knob" id="touch-knob"></div>
+        </div>
+      </div>
+
+      <div class="touch-cluster" id="touch-cluster" role="group" aria-label="Combat and parkour actions">
+        <button class="touch-action primary slot-slash" id="t-slash" aria-label="Slash attack, hold for combo">
+          <span class="ta-icon">${SLASH_SVG}</span>
+          <span class="ta-lbl">SLASH</span>
+        </button>
+
+        <button class="touch-action slot-jump" id="t-jump" aria-label="Jump, wall-kick, or vault enemy">
+          <span class="ta-badge" id="tb-jump"></span>
+          <span class="ta-icon">${JUMP_SVG}</span>
+          <span class="ta-lbl">JUMP</span>
+        </button>
+
+        <button class="touch-action slot-kick" id="t-kick" aria-label="Shinobi kick, enemy vault, or air dive-kick">
+          <span class="ta-icon">${KICK_SVG}</span>
+          <span class="ta-lbl">KICK</span>
+        </button>
+
+        <button class="touch-action slot-slide" id="t-slide" aria-label="Kinetic slide">
+          <span class="ta-icon">${SLIDE_SVG}</span>
+          <span class="ta-lbl">SLIDE</span>
+        </button>
+
+        <button class="touch-action slot-dash" id="t-dash" aria-label="Fold dash">
+          <span class="ta-badge show" id="tb-dash">2</span>
+          <span class="ta-icon">${DASH_SVG}</span>
+          <span class="ta-lbl">DASH</span>
+        </button>
+
+        <button class="touch-action util slot-parry" id="t-parry" aria-label="Ink parry and deflect">
+          <span class="ta-icon">${PARRY_SVG}</span>
+          <span class="ta-lbl">PARRY</span>
+        </button>
+
+        <button class="touch-action util slot-snap" id="t-snap" aria-label="Snap crimson crease seal">
+          <span class="ta-badge" id="tb-snap"></span>
+          <span class="ta-icon">${SNAP_SVG}</span>
+          <span class="ta-lbl">SNAP</span>
+        </button>
+
+        <button class="touch-action mini slot-crane" id="t-crane" aria-label="Crane storm spirit art">
+          <span class="ta-icon">${CRANE_SVG}</span>
+          <span class="ta-lbl">CRANE</span>
+        </button>
+
+        <button class="touch-action mini slot-ult" id="t-ult" aria-label="Thousand-fold flash ultimate">
+          <span class="ta-icon">${FLASH_SVG}</span>
+          <span class="ta-lbl">FLASH</span>
+        </button>
       </div>
     `;
 
+    // Cache action button references for flicker-free state updates
+    const keys = ['slash', 'jump', 'kick', 'slide', 'dash', 'parry', 'snap', 'crane', 'ult'];
+    this.touchButtons.clear();
+    for (const k of keys) {
+      const el = this.touchLayer.querySelector<HTMLButtonElement>(`#t-${k}`);
+      if (el) this.touchButtons.set(k, el);
+    }
+    this.touchDashBadge = this.touchLayer.querySelector<HTMLSpanElement>('#tb-dash');
+    this.touchJumpBadge = this.touchLayer.querySelector<HTMLSpanElement>('#tb-jump');
+    this.touchSnapBadge = this.touchLayer.querySelector<HTMLSpanElement>('#tb-snap');
+
+    // Floating, re-centering dynamic analog thumbstick
+    const zone = this.touchLayer.querySelector<HTMLDivElement>('#touch-zone')!;
     const stick = this.touchLayer.querySelector<HTMLDivElement>('#touch-stick')!;
     const knob = this.touchLayer.querySelector<HTMLDivElement>('#touch-knob')!;
     let activeId: number | null = null;
+    let originX = 0;
+    let originY = 0;
 
     const updateStick = (clientX: number, clientY: number) => {
-      const rect = stick.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const maxR = rect.width * 0.36;
-      const dx = clientX - cx;
-      const dy = clientY - cy;
+      const stickRect = stick.getBoundingClientRect();
+      const maxR = Math.max(36, stickRect.width * 0.40);
+      const dx = clientX - originX;
+      const dy = clientY - originY;
       const len = Math.hypot(dx, dy);
       const clamped = Math.min(maxR, len);
       const nx = len > 0.01 ? dx / len : 0;
       const ny = len > 0.01 ? dy / len : 0;
+      const normMag = clamped / maxR;
+      // Smooth deadzone curve for accurate fine positioning + full sprint on rim
+      const curved = normMag < 0.10 ? 0 : (normMag - 0.10) / 0.90;
       knob.style.transform = `translate(${(nx * clamped).toFixed(1)}px, ${(ny * clamped).toFixed(1)}px)`;
-      this.cb.onTouchMove((nx * clamped) / maxR, (ny * clamped) / maxR);
+      this.cb.onTouchMove(nx * curved, ny * curved);
     };
 
-    stick.addEventListener('pointerdown', (e) => {
+    zone.addEventListener('pointerdown', (e) => {
+      if (activeId !== null) return;
+      e.preventDefault();
       activeId = e.pointerId;
-      stick.setPointerCapture(e.pointerId);
+      try {
+        zone.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic/non-active pointer ids
+      }
+
+      // Snap floating thumbstick center smoothly under the user's thumb!
+      const zr = zone.getBoundingClientRect();
+      const half = stick.offsetWidth * 0.5;
+      const localX = Math.max(half + 6, Math.min(zr.width - half - 6, e.clientX - zr.left));
+      const localY = Math.max(half + 6, Math.min(zr.height - half - 6, e.clientY - zr.top));
+      stick.style.left = `${localX - half}px`;
+      stick.style.top = `${localY - half}px`;
+      stick.style.bottom = 'auto';
+      stick.style.right = 'auto';
+      stick.classList.add('engaged');
+      originX = zr.left + localX;
+      originY = zr.top + localY;
       updateStick(e.clientX, e.clientY);
     });
-    stick.addEventListener('pointermove', (e) => {
-      if (e.pointerId === activeId) updateStick(e.clientX, e.clientY);
+
+    zone.addEventListener('pointermove', (e) => {
+      if (e.pointerId === activeId) {
+        e.preventDefault();
+        updateStick(e.clientX, e.clientY);
+      }
     });
+
     const endStick = (e: PointerEvent) => {
       if (e.pointerId === activeId) {
         activeId = null;
+        stick.classList.remove('engaged');
+        stick.style.left = '';
+        stick.style.top = '';
+        stick.style.bottom = '';
+        stick.style.right = '';
         knob.style.transform = 'translate(0, 0)';
         this.cb.onTouchMove(0, 0);
       }
     };
-    stick.addEventListener('pointerup', endStick);
-    stick.addEventListener('pointercancel', endStick);
+    zone.addEventListener('pointerup', endStick);
+    zone.addEventListener('pointercancel', endStick);
 
-    this.touchLayer.querySelector('#t-slash')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchSlash();
-    });
-    this.touchLayer.querySelector('#t-jump')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchJump();
-    });
-    this.touchLayer.querySelector('#t-dash')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchDash();
-    });
-    this.touchLayer.querySelector('#t-parry')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchParry();
-    });
-    this.touchLayer.querySelector('#t-snap')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchSnap();
-    });
-    this.touchLayer.querySelector('#t-crane')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchCrane();
-    });
-    this.touchLayer.querySelector('#t-ult')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.cb.onTouchUltimate();
-    });
+    // Helper for crisp press state + hold support
+    const bindTap = (id: string, onDown: () => void, onUp?: () => void) => {
+      const btn = this.touchLayer.querySelector<HTMLButtonElement>(id);
+      if (!btn) return;
+      let pid: number | null = null;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pid = e.pointerId;
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if synthetic pointer
+        }
+        btn.classList.add('pressed');
+        onDown();
+      });
+      const release = (e: PointerEvent) => {
+        if (pid === null || e.pointerId === pid) {
+          pid = null;
+          btn.classList.remove('pressed');
+          onUp?.();
+        }
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+    };
+
+    bindTap(
+      '#t-slash',
+      () => this.cb.onTouchSlashHold(true),
+      () => this.cb.onTouchSlashHold(false)
+    );
+    bindTap('#t-jump', () => this.cb.onTouchJump());
+    bindTap('#t-kick', () => this.cb.onTouchKick());
+    bindTap('#t-slide', () => this.cb.onTouchSlide());
+    bindTap('#t-dash', () => this.cb.onTouchDash());
+    bindTap('#t-parry', () => this.cb.onTouchParry());
+    bindTap('#t-snap', () => this.cb.onTouchSnap());
+    bindTap('#t-crane', () => this.cb.onTouchCrane());
+    bindTap('#t-ult', () => this.cb.onTouchUltimate());
   }
 }

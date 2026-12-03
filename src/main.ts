@@ -15,12 +15,12 @@ async function bootstrap() {
     onResume: () => engine.togglePause(),
     onReturnTitle: () => engine.enterTitleMenu(),
     onUpdateSettings: (patch) => engine.updateSettings(patch),
-    onTouchMove: (x, z) => {
-      engine.input.touchMoveX = x;
-      engine.input.touchMoveZ = z;
-    },
+    onTouchMove: (x, z) => engine.input.setTouchMove(x, z),
     onTouchSlash: () => engine.input.triggerAttack(),
+    onTouchSlashHold: (held) => engine.input.setTouchAttackHeld(held),
     onTouchJump: () => engine.input.triggerJump(),
+    onTouchSlide: () => engine.input.triggerSlide(),
+    onTouchKick: () => engine.input.triggerKick(),
     onTouchDash: () => engine.input.triggerDash(),
     onTouchParry: () => engine.input.triggerParry(),
     onTouchSnap: () => engine.input.triggerSnap(),

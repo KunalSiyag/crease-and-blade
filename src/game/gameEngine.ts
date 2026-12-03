@@ -14,7 +14,7 @@ import type {
   WorldBounds,
 } from '../core/types';
 import { ModelBank } from '../render/models';
-import { CinematicPostPipeline } from '../render/postprocess';
+import { CinematicPostPipeline, type KineticBlurState } from '../render/postprocess';
 import { createShrineEnvironmentMap } from '../render/shaders';
 import { VfxManager } from '../render/vfx';
 import {
@@ -51,6 +51,15 @@ export class GameEngine {
   private envMap: THREE.Texture | null = null;
   private postProcess: CinematicPostPipeline;
   private impactPulse = 0;
+  private blurImpulseX = 0;
+  private blurImpulseY = 0;
+  private blurRadial = 0;
+  private smoothBlurX = 0;
+  private smoothBlurY = 0;
+  private projA = new THREE.Vector3();
+  private projB = new THREE.Vector3();
+  private parkourBadge: string | null = null;
+  private parkourBadgeTimer = 0;
 
   public input: InputManager;
   public sound: SoundEngine;
@@ -65,12 +74,7 @@ export class GameEngine {
   // Game & Adventure Chapter state
   private phase: GamePhase = 'loading';
   private stats: PlayerStats = createBaseStats();
-  private settings: GameSettings = {
-    muted: false,
-    screenShake: true,
-    hitStop: true,
-    quality: 'high',
-  };
+  private settings: GameSettings = this.loadInitialSettings();
 
   private chapterIdx = 0;
   private unlockedChapter = 5;
@@ -263,8 +267,95 @@ export class GameEngine {
     this.emitHud();
   }
 
+  private loadInitialSettings(): GameSettings {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const defaults: GameSettings = {
+      muted: false,
+      screenShake: !prefersReduced,
+      hitStop: true,
+      quality: 'high',
+      reducedMotion: prefersReduced,
+      leftHanded: false,
+      highContrast: false,
+      touchScale: 'normal',
+      assistParry: false,
+      alwaysShowTouch: false,
+      haptics: true,
+    };
+    try {
+      const raw = window.localStorage.getItem('crease_blade_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<GameSettings>;
+        return { ...defaults, ...parsed };
+      }
+    } catch {
+      // Ignore storage access errors in sandboxed iframes/private browsing
+    }
+    return defaults;
+  }
+
+  private saveSettings(): void {
+    try {
+      window.localStorage.setItem('crease_blade_settings_v1', JSON.stringify(this.settings));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  private pulseHaptic(pattern: number | number[]): void {
+    if (!this.settings.haptics) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        // Ignore blocked vibration calls
+      }
+    }
+  }
+
+  private setParkourBadge(label: string, duration = 0.95): void {
+    this.parkourBadge = label;
+    this.parkourBadgeTimer = duration;
+  }
+
+  /** Project a 3D world impulse direction onto screen-space UV blur vector */
+  private addKineticBlurWorld(
+    wx: number,
+    wy: number,
+    wz: number,
+    strength: number,
+    radial = 0
+  ): void {
+    if (this.settings.reducedMotion || !this.ready) return;
+    this.projA.set(this.player.x, this.player.y + 1.1, this.player.z).project(this.camera);
+    this.projB
+      .set(this.player.x + wx, this.player.y + 1.1 + wy, this.player.z + wz)
+      .project(this.camera);
+    let dx = (this.projB.x - this.projA.x) * 0.5;
+    let dy = (this.projB.y - this.projA.y) * 0.5;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-4) {
+      dx /= len;
+      dy /= len;
+      this.blurImpulseX = clamp(this.blurImpulseX + dx * strength, -0.036, 0.036);
+      this.blurImpulseY = clamp(this.blurImpulseY + dy * strength, -0.028, 0.028);
+    }
+    if (radial > 0) {
+      this.blurRadial = Math.max(this.blurRadial, clamp(radial, 0, 1));
+    }
+  }
+
   public updateSettings(patch: Partial<GameSettings>): void {
     this.settings = { ...this.settings, ...patch };
+    if (patch.reducedMotion === true) {
+      this.settings.screenShake = false;
+      this.blurImpulseX = 0;
+      this.blurImpulseY = 0;
+      this.blurRadial = 0;
+    }
     if (patch.muted !== undefined && this.sound.muted !== patch.muted) {
       this.sound.toggleMute();
     }
@@ -275,6 +366,7 @@ export class GameEngine {
       this.postProcess.setEnabled(patch.quality === 'high');
       this.postProcess.setSize(window.innerWidth, Math.max(1, window.innerHeight), pr);
     }
+    this.saveSettings();
     this.emitHud();
   }
 
@@ -506,6 +598,24 @@ export class GameEngine {
       this.sound.playSlash(ev.comboStep);
       this.vfx.spawnSlashArc(ev.x, ev.z, ev.yaw, ev.range, ev.comboStep);
 
+      // Directional kinetic motion blur aligned with the katana blade sweep!
+      const fwdX = Math.sin(ev.yaw);
+      const fwdZ = Math.cos(ev.yaw);
+      const tanSign = ev.comboStep === 1 ? -1 : 1;
+      const sweepX = Math.cos(ev.yaw) * tanSign * 0.85 + fwdX * 0.55;
+      const sweepZ = -Math.sin(ev.yaw) * tanSign * 0.85 + fwdZ * 0.55;
+      this.addKineticBlurWorld(
+        sweepX,
+        ev.comboStep === 0 ? -0.2 : 0.18,
+        sweepZ,
+        ev.comboStep === 2 ? 0.025 : ev.fromSlide ? 0.022 : 0.015,
+        ev.comboStep === 2 ? 0.34 : 0.10
+      );
+      if (ev.fromSlide) {
+        this.vfx.spawnFloatingText(ev.x, ev.y + 2.2, ev.z, 'SLIDE-CUT!', { critical: true });
+      }
+      this.pulseHaptic(ev.comboStep === 2 ? 16 : 8);
+
       if (ev.comboStep === 2 && this.stats.comboFinisherCrease) {
         const perpX = Math.cos(ev.yaw) * 2.5;
         const perpZ = -Math.sin(ev.yaw) * 2.5;
@@ -516,8 +626,6 @@ export class GameEngine {
       }
 
       let hits = 0;
-      const fwdX = Math.sin(ev.yaw);
-      const fwdZ = Math.cos(ev.yaw);
 
       for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies.enemies[i];
@@ -611,6 +719,142 @@ export class GameEngine {
 
     this.player.onWallSprintTick = (x, y, z) => {
       this.vfx.spawnPaperShards(x, y, z - 0.25, 3, true);
+      this.vfx.spawnKineticStreak(
+        x,
+        y,
+        z - 0.15,
+        this.player.vx,
+        0,
+        0,
+        1.9,
+        0.2,
+        0xf5be4f,
+        0.16
+      );
+    };
+
+    // Kinetic Slide (C / Ctrl / Touch SLIDE)
+    this.player.onSlideStart = (x, y, z, dirX, dirZ) => {
+      this.sound.playSlide();
+      this.vfx.spawnSlideSmear(x, y, z, dirX, dirZ);
+      this.vfx.spawnShockRing(x, z, 0.2, 1.45, 0xe84836, 0.24);
+      this.addKineticBlurWorld(dirX, 0, dirZ, 0.013, 0.10);
+      this.setParkourBadge('KINETIC SLIDE', 0.85);
+      this.pulseHaptic(12);
+    };
+
+    this.player.onSlideTick = (x, y, z, dirX, dirZ) => {
+      this.vfx.spawnSlideSmear(x, y, z, dirX, dirZ);
+      this.addKineticBlurWorld(dirX, 0, dirZ, 0.005, 0.03);
+    };
+
+    // Parkour Slide-Vault Super-Jump!
+    this.player.onSlideVault = (x, y, z, dirX, dirZ) => {
+      this.sound.playDash(1);
+      this.sound.playKick(false);
+      this.vfx.spawnShockRing(x, z, 0.25, 2.2, 0xf2b544, 0.28);
+      this.vfx.spawnKineticStreak(x, y + 0.5, z, dirX, 0.8, dirZ, 3.0, 0.34, 0xffd268, 0.24);
+      this.vfx.spawnPaperShards(x, y + 0.25, z, 10, true);
+      this.vfx.spawnFloatingText(x, y + 2.2, z, 'SLIDE-VAULT!', { heal: true });
+      this.addKineticBlurWorld(dirX, 0.72, dirZ, 0.024, 0.22);
+      this.setParkourBadge('SLIDE-VAULT', 1.0);
+      this.pulseHaptic(14);
+    };
+
+    // Parkour Wall-Kick Jump (off shrine walls, railings, or arena seal gates!)
+    this.player.onWallKick = (x, y, z, reboundX, reboundZ) => {
+      this.sound.playKick(true);
+      this.vfx.spawnWallKickBurst(x, y, z, reboundX, reboundZ);
+      this.vfx.spawnFloatingText(x, y + 2.1, z, 'WALL-KICK!', { heal: true });
+      this.gainSpirit(6);
+      this.addKineticBlurWorld(reboundX, 0.88, reboundZ, 0.026, 0.26);
+      this.setParkourBadge('WALL-KICK', 1.05);
+      this.pulseHaptic(18);
+    };
+
+    // Enemy Vault-Kick (kick off an enemy's chest/head to launch high into the air!)
+    this.player.onEnemyVaultKick = (ev) => {
+      this.sound.playKick(true);
+      this.vfx.spawnKickBurst(ev.x, ev.y, ev.z, ev.yaw, false, 0xffc84a);
+      this.vfx.spawnFloatingText(ev.x, ev.y + 2.5, ev.z, 'ENEMY VAULT!', { critical: true });
+      this.addKineticBlurWorld(-Math.sin(ev.yaw), 1.1, -Math.cos(ev.yaw), 0.026, 0.36);
+      this.triggerImpactPulse(0.36);
+      this.setParkourBadge('ENEMY VAULT', 1.15);
+      this.pulseHaptic([14, 20, 18]);
+
+      const target = this.enemies.enemies.find((e) => e.id === ev.targetEnemyId);
+      if (target) {
+        const dx = target.x - ev.x;
+        const dz = target.z - ev.z;
+        const len = Math.max(0.01, Math.hypot(dx, dz));
+        const killed = this.enemies.damageEnemy(
+          target,
+          ev.damage,
+          (dx / len) * ev.knockback,
+          (dz / len) * ev.knockback,
+          { critical: true, stun: 1.0 }
+        );
+        this.vfx.spawnPaperShards(target.x, 1.35, target.z, 12, true);
+        this.gainSpirit(12);
+        this.bumpCombo();
+        if (this.settings.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, 0.036);
+        if (this.settings.screenShake) this.shakeIntensity = Math.max(this.shakeIntensity, 0.24);
+        if (killed) this.onEnemyKilled(target.scoreValue, { x: target.x, z: target.z, crimson: true });
+      }
+    };
+
+    // Grounded Shinobi Roundhouse / Push Kick (heavy knockback + guard break!)
+    this.player.onShinobiKick = (ev) => {
+      this.sound.playKick(false);
+      this.vfx.spawnKickBurst(ev.x, ev.y, ev.z, ev.yaw, false, 0xf2b544);
+      const fwdX = Math.sin(ev.yaw);
+      const fwdZ = Math.cos(ev.yaw);
+      this.addKineticBlurWorld(fwdX, 0.1, fwdZ, 0.021, 0.18);
+      this.setParkourBadge('SHINOBI KICK', 0.8);
+
+      let hits = 0;
+      for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies.enemies[i];
+        const dx = e.x - ev.x;
+        const dz = e.z - ev.z;
+        const d = Math.hypot(dx, dz);
+        if (d > ev.range + e.radius) continue;
+        const dot = d > 0.01 ? (dx * fwdX + dz * fwdZ) / d : 1;
+        if (d < 1.2 + e.radius || dot >= 0.25) {
+          hits++;
+          const kx = (d > 0.01 ? dx / d : fwdX) * ev.knockback;
+          const kz = (d > 0.01 ? dz / d : fwdZ) * ev.knockback;
+          const killed = this.enemies.damageEnemy(e, ev.damage, kx, kz, { stun: 0.88 });
+          this.vfx.spawnPaperShards(e.x, 1.05, e.z, 9, false);
+          this.gainSpirit(9);
+          this.bumpCombo();
+          if (killed) this.onEnemyKilled(e.scoreValue, { x: e.x, z: e.z });
+        }
+      }
+      if (hits > 0) {
+        this.sound.playKick(true);
+        this.vfx.spawnFloatingText(ev.x + fwdX * 1.1, ev.y + 2.2, ev.z + fwdZ * 1.1, 'STAGGER KICK!', {
+          heal: true,
+        });
+        this.triggerImpactPulse(0.26);
+        this.pulseHaptic(18);
+        if (this.settings.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, 0.032);
+        if (this.settings.screenShake) this.shakeIntensity = Math.max(this.shakeIntensity, 0.22);
+      }
+    };
+
+    // Air Dive-Kick launch & flight streaks
+    this.player.onDiveKickStart = (x, y, z, dirX, dirZ) => {
+      this.sound.playKick(false);
+      this.vfx.spawnKickBurst(x, y, z, Math.atan2(dirX, dirZ), true, 0xff5a36);
+      this.addKineticBlurWorld(dirX, -0.78, dirZ, 0.028, 0.28);
+      this.setParkourBadge('DIVE-KICK', 0.95);
+      this.pulseHaptic(14);
+    };
+
+    this.player.onDiveKickTick = (x, y, z, dirX, dirZ) => {
+      this.vfx.spawnKineticStreak(x, y + 0.4, z, dirX, -0.82, dirZ, 2.3, 0.28, 0xff7038, 0.16);
+      this.addKineticBlurWorld(dirX, -0.78, dirZ, 0.016, 0.12);
     };
 
     this.player.onParryStart = () => {
@@ -836,8 +1080,59 @@ export class GameEngine {
     this.impactPulse = Math.max(this.impactPulse, clamp(strength, 0, 1));
   }
 
+  private computeKineticBlur(dt: number): KineticBlurState {
+    if (this.settings.reducedMotion || !this.ready || this.phase !== 'playing') {
+      this.smoothBlurX = damp(this.smoothBlurX, 0, 14, dt);
+      this.smoothBlurY = damp(this.smoothBlurY, 0, 14, dt);
+      this.blurRadial = damp(this.blurRadial, 0, 12, dt);
+      return { dirX: 0, dirY: 0, radial: 0, focusU: 0.5, focusV: 0.45 };
+    }
+
+    // Project Ronin focus center & velocity into screen UV space
+    this.projA.set(this.player.x, this.player.y + 1.1, this.player.z).project(this.camera);
+    const focusU = clamp(this.projA.x * 0.5 + 0.5, 0.12, 0.88);
+    const focusV = clamp(this.projA.y * 0.5 + 0.5, 0.15, 0.85);
+
+    this.projB
+      .set(
+        this.player.x + this.player.vx * 0.12,
+        this.player.y + 1.1 + this.player.vy * 0.08,
+        this.player.z + this.player.vz * 0.12
+      )
+      .project(this.camera);
+
+    const velU = (this.projB.x - this.projA.x) * 0.5;
+    const velV = (this.projB.y - this.projA.y) * 0.5;
+    const speed3D = Math.hypot(this.player.vx, this.player.vy * 0.6, this.player.vz);
+
+    let velScale = 0;
+    if (this.player.isSliding) velScale = 0.14;
+    else if (this.player.isDashing) velScale = 0.19;
+    else if (this.player.isDiveKicking) velScale = 0.18;
+    else if (this.player.isWallRunning) velScale = 0.13;
+    else if (speed3D > 6.4) velScale = clamp((speed3D - 6.4) / 18.0, 0, 0.07);
+
+    const targetX = clamp(velU * velScale + this.blurImpulseX, -0.022, 0.022);
+    const targetY = clamp(velV * velScale + this.blurImpulseY, -0.018, 0.018);
+
+    this.smoothBlurX = damp(this.smoothBlurX, targetX, 18, dt);
+    this.smoothBlurY = damp(this.smoothBlurY, targetY, 18, dt);
+    this.blurImpulseX = damp(this.blurImpulseX, 0, 11.5, dt);
+    this.blurImpulseY = damp(this.blurImpulseY, 0, 11.5, dt);
+    this.blurRadial = damp(this.blurRadial, 0, 9.5, dt);
+
+    return {
+      dirX: this.smoothBlurX,
+      dirY: this.smoothBlurY,
+      radial: this.blurRadial,
+      focusU,
+      focusV,
+    };
+  }
+
   private renderScene(dt: number): void {
-    this.postProcess.render(dt, this.impactPulse);
+    const kinetic = this.computeKineticBlur(dt);
+    this.postProcess.render(dt, this.impactPulse, kinetic);
   }
 
   private onEnemyKilled(
@@ -908,16 +1203,41 @@ export class GameEngine {
       this.waveBannerTimer -= rawDt;
       if (this.waveBannerTimer <= 0) this.waveBanner = null;
     }
+    if (this.parkourBadgeTimer > 0) {
+      this.parkourBadgeTimer -= rawDt;
+      if (this.parkourBadgeTimer <= 0) this.parkourBadge = null;
+    }
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
     const bounds = this.getCurrentBounds();
+    const assistWide = this.settings.assistParry;
 
     this.input.tickBuffers(dt);
     const move = this.input.getMoveVector();
     const aimWorld = this.input.updateAimWorld(this.camera);
+
+    // Subtle soft auto-aim toward closest foe when playing on touch or with Assist enabled
+    const resolveCombatAim = (): { x: number; z: number; useAim: boolean } => {
+      if (this.input.hasPointer()) {
+        return { x: aimWorld.x, z: aimWorld.z, useAim: true };
+      }
+      if (this.input.usingTouch || assistWide) {
+        let nearest = null;
+        let bestD = 5.2;
+        for (const e of this.enemies.enemies) {
+          const d = dist(this.player.x, this.player.z, e.x, e.z);
+          if (d < bestD) {
+            bestD = d;
+            nearest = e;
+          }
+        }
+        if (nearest) return { x: nearest.x, z: nearest.z, useAim: true };
+      }
+      return { x: aimWorld.x, z: aimWorld.z, useAim: false };
+    };
 
     if (this.input.consumeUltimate()) {
       this.triggerThousandFoldUltimate();
@@ -926,26 +1246,37 @@ export class GameEngine {
       this.triggerCraneStorm();
     }
     if (this.input.consumeParry()) {
-      this.player.tryStartParry();
+      this.player.tryStartParry(assistWide);
     }
     if (this.input.consumeSnap()) {
       this.executeSnap();
     }
+    if (this.input.consumeSlide()) {
+      this.player.tryStartSlide(move.x, move.z, aimWorld.x, aimWorld.z);
+    }
+    if (this.input.consumeKick()) {
+      this.player.tryKick(move.x, move.z, this.enemies.enemies, bounds, assistWide);
+    }
     if (this.input.consumeJump()) {
-      this.player.tryJumpOrWallSprint(move.x, this.hazards, bounds);
+      this.player.tryJumpOrWallSprint(
+        move.x,
+        move.z,
+        this.hazards,
+        bounds,
+        this.enemies.enemies,
+        assistWide
+      );
     }
     if (this.input.consumeDash()) {
       if (this.player.tryStartDash(move.x, move.z, aimWorld.x, aimWorld.z)) {
         this.sound.playDash(this.creases.segments.length);
+        this.addKineticBlurWorld(this.player.vx, 0, this.player.vz, 0.028, 0.20);
+        this.pulseHaptic(12);
       }
     }
     if (this.input.consumeAttack()) {
-      this.player.tryStartAttack(
-        aimWorld.x,
-        aimWorld.z,
-        this.input.hasPointer(),
-        this.input.isDownHeld()
-      );
+      const ca = resolveCombatAim();
+      this.player.tryStartAttack(ca.x, ca.z, ca.useAim, this.input.isDownHeld());
     }
 
     const { prevX, prevZ } = this.player.update(
@@ -979,6 +1310,65 @@ export class GameEngine {
         }
       },
     });
+
+    // Kinetic Slide low-sweep damage & stagger
+    if (this.player.isSliding) {
+      for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies.enemies[i];
+        if (this.player.slideHitEnemyIds.has(e.id)) continue;
+        if (dist(this.player.x, this.player.z, e.x, e.z) <= this.player.radius + e.radius + 0.55) {
+          this.player.slideHitEnemyIds.add(e.id);
+          this.sound.playKick(false);
+          const dmg = Math.round(this.stats.attackDamage * 0.58);
+          const killed = this.enemies.damageEnemy(
+            e,
+            dmg,
+            this.player.vx * 0.42,
+            this.player.vz * 0.42,
+            { stun: 0.58 }
+          );
+          this.vfx.spawnPaperShards(e.x, 0.5, e.z, 7, false);
+          this.vfx.spawnFloatingText(e.x, 1.8, e.z, 'SWEEP!', { heal: true });
+          this.gainSpirit(6);
+          this.bumpCombo();
+          if (killed) this.onEnemyKilled(e.scoreValue, { x: e.x, z: e.z });
+        }
+      }
+    }
+
+    // Air Dive-Kick crashing impact + Ricochet Bounce-Up!
+    if (this.player.isDiveKicking) {
+      for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies.enemies[i];
+        if (this.player.diveHitEnemyIds.has(e.id)) continue;
+        if (dist(this.player.x, this.player.z, e.x, e.z) <= this.player.radius + e.radius + 0.72) {
+          this.player.diveHitEnemyIds.add(e.id);
+          this.sound.playKick(true);
+          this.sound.playHit(true);
+          const dmg = Math.round(this.stats.attackDamage * 1.48);
+          const killed = this.enemies.damageEnemy(
+            e,
+            dmg,
+            this.player.vx * 0.55,
+            this.player.vz * 0.55,
+            { critical: true, stun: 0.95 }
+          );
+          this.vfx.spawnKickBurst(e.x, 0.6, e.z, this.player.yaw, true, 0xff4632);
+          this.vfx.spawnInkDecal(e.x, e.z, { variant: 'sumi', scale: 1.9, opacity: 0.68 });
+          this.vfx.spawnFloatingText(e.x, 2.3, e.z, 'DIVE-KICK!', { critical: true });
+          this.triggerImpactPulse(0.45);
+          this.addKineticBlurWorld(-this.player.vx, 10, -this.player.vz, 0.024, 0.36);
+          this.gainSpirit(14);
+          this.bumpCombo();
+          this.pulseHaptic([16, 18, 22]);
+          if (this.settings.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, 0.044);
+          if (this.settings.screenShake) this.shakeIntensity = Math.max(this.shakeIntensity, 0.30);
+          if (killed) this.onEnemyKilled(e.scoreValue, { x: e.x, z: e.z, crimson: true });
+          this.player.bounceFromDiveKick(e.x, e.z);
+          break;
+        }
+      }
+    }
 
     // Tempest Lunge dash damage
     if (this.player.isDashing && this.stats.dashDamage > 0) {
@@ -1045,7 +1435,8 @@ export class GameEngine {
       this.player.isParrying,
       this.camera,
       bounds,
-      (dead) => this.onEnemyKilled(dead.scoreValue, { x: dead.x, z: dead.z })
+      (dead) => this.onEnemyKilled(dead.scoreValue, { x: dead.x, z: dead.z }),
+      this.player.isSliding
     );
     this.updateChapterProgression(dt);
 
@@ -1182,12 +1573,14 @@ export class GameEngine {
    */
   private updateCamera(dt: number): void {
     const aim = this.input.getAimWorld();
-    const lookX = this.input.hasPointer() ? clamp((aim.x - this.player.x) * 0.08, -1.0, 1.0) : 0.8;
+    const lookX = this.input.hasPointer() ? clamp((aim.x - this.player.x) * 0.08, -1.0, 1.0) : 0.65;
+    const velLeadX = this.settings.reducedMotion ? 0 : clamp(this.player.vx * 0.13, -1.5, 1.65);
 
-    let targetX = this.player.x + (this.chapterEncounterState === 'travel' ? 1.3 : 0.3) + lookX;
+    let targetX =
+      this.player.x + (this.chapterEncounterState === 'travel' ? 1.25 : 0.25) + lookX + velLeadX;
     targetX = clamp(targetX, WORLD_MIN_X + 5.8, WORLD_MAX_X - 5.2);
 
-    this.camX = damp(this.camX, targetX, 11.5, dt);
+    this.camX = damp(this.camX, targetX, 10.5, dt);
     // HARD VIEWPORT TETHER: guarantees Ronin NEVER leaves the center 65% of the screen!
     this.camX = clamp(this.camX, this.player.x - 3.6, this.player.x + 3.6);
 
@@ -1196,7 +1589,7 @@ export class GameEngine {
 
     let sx = 0;
     let sy = 0;
-    if (this.shakeIntensity > 0.005) {
+    if (this.shakeIntensity > 0.005 && !this.settings.reducedMotion) {
       sx = (Math.random() - 0.5) * this.shakeIntensity;
       sy = (Math.random() - 0.5) * this.shakeIntensity;
       this.shakeIntensity = damp(this.shakeIntensity, 0, 16, dt);
@@ -1207,9 +1600,15 @@ export class GameEngine {
     this.sunLight.position.set(this.camX + 15, 22, 13);
     this.sunLight.target.position.set(this.camX, 0, 0);
 
-    const targetFov = 37 - this.impactPulse * 1.9;
+    // Dynamic speed-linked FOV (widens smoothly on slides/dashes/wall-kicks, tightens on impact)
+    const speedH = Math.hypot(this.player.vx, this.player.vz);
+    const speedFovBoost = this.settings.reducedMotion
+      ? 0
+      : clamp((speedH - 5.5) * 0.24, 0, 2.35) + (this.player.isSliding ? 1.1 : 0);
+    const impactZoom = this.settings.reducedMotion ? 0 : this.impactPulse * 1.9;
+    const targetFov = 37 + speedFovBoost - impactZoom;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
-      this.camera.fov = damp(this.camera.fov, targetFov, 14, dt);
+      this.camera.fov = damp(this.camera.fov, targetFov, 11, dt);
       this.camera.updateProjectionMatrix();
     }
 
@@ -1269,8 +1668,19 @@ export class GameEngine {
       polygonSealed: Boolean(this.creases.sealed),
       snapCooldownFrac: this.ready ? clamp(1 - this.player.snapCooldown / 0.28, 0, 1) : 1,
       parryCooldownFrac: this.ready ? this.player.getParryCooldownFraction() : 1,
+      slideCooldownFrac: this.ready ? this.player.getSlideCooldownFraction() : 1,
+      kickCooldownFrac: this.ready ? this.player.getKickCooldownFraction() : 1,
       isParrying: this.ready ? this.player.isParrying : false,
       isWallRunning: this.ready ? this.player.isWallRunning : false,
+      isSliding: this.ready ? this.player.isSliding : false,
+      isDiveKicking: this.ready ? this.player.isDiveKicking : false,
+      wallKickReady: this.ready
+        ? Boolean(this.player.getWallKickNormal(this.getCurrentBounds(), this.settings.assistParry))
+        : false,
+      enemyVaultReady: this.ready
+        ? Boolean(this.player.findVaultEnemy(this.enemies.enemies, this.settings.assistParry))
+        : false,
+      parkourBadge: this.parkourBadge,
       craneStormReady: this.stats.spirit >= CRANE_STORM_COST,
       ultimateReady: this.stats.spirit >= ULTIMATE_COST,
       bossName: boss ? boss.name : null,
@@ -1351,7 +1761,55 @@ export class GameEngine {
           this.sound.playDash(this.creases.segments.length);
         }
       },
-      jump: () => this.player.tryJumpOrWallSprint(1, this.hazards),
+      jump: () =>
+        this.player.tryJumpOrWallSprint(
+          1,
+          0,
+          this.hazards,
+          this.getCurrentBounds(),
+          this.enemies.enemies,
+          this.settings.assistParry
+        ),
+      slide: (dx = 1, dz = 0) =>
+        this.player.tryStartSlide(dx, dz, this.player.x + dx * 5, this.player.z + dz * 5),
+      kick: (dx = 1, dz = 0) =>
+        this.player.tryKick(
+          dx,
+          dz,
+          this.enemies.enemies,
+          this.getCurrentBounds(),
+          this.settings.assistParry
+        ),
+      wallKickDemo: () => {
+        const b = this.getCurrentBounds();
+        this.player.z = b.minZ + 0.55;
+        this.player.y = 1.25;
+        this.player.isGrounded = false;
+        return this.player.tryJumpOrWallSprint(
+          1,
+          -1,
+          this.hazards,
+          b,
+          this.enemies.enemies,
+          true
+        );
+      },
+      vaultKickDemo: () => {
+        const e = this.enemies.enemies[0];
+        if (!e) return false;
+        this.player.x = e.x - 1.0;
+        this.player.z = e.z;
+        this.player.y = 1.1;
+        this.player.isGrounded = false;
+        return this.player.tryKick(
+          1,
+          0,
+          this.enemies.enemies,
+          this.getCurrentBounds(),
+          true
+        );
+      },
+      updateSettings: (patch: Partial<GameSettings>) => this.updateSettings(patch),
       slash: () => this.input.triggerAttack(),
       spawnDemoSlash: (comboStep = 0) => {
         this.vfx.spawnSlashArc(this.player.x, this.player.z, this.player.yaw, 3.3, comboStep);
