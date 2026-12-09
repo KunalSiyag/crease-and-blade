@@ -1,3 +1,4 @@
+import { toLocal, localRect } from '../core/viewport';
 import type { GameSettings, HudSnapshot, UpgradeDef } from '../core/types';
 import { CODEX_ENTRIES, LOADER_SLIDES, STORY_CHAPTERS } from '../game/chapters';
 
@@ -1164,10 +1165,10 @@ export class HudController {
     let originY = 0;
 
     const updateStick = (clientX: number, clientY: number) => {
-      const stickRect = stick.getBoundingClientRect();
-      const maxR = Math.max(36, stickRect.width * 0.40);
-      const dx = clientX - originX;
-      const dy = clientY - originY;
+      const maxR = Math.max(36, stick.offsetWidth * 0.40);
+      const p = toLocal(clientX, clientY);
+      const dx = p.x - originX;
+      const dy = p.y - originY;
       const len = Math.hypot(dx, dy);
       const clamped = Math.min(maxR, len);
       const nx = len > 0.01 ? dx / len : 0;
@@ -1190,10 +1191,11 @@ export class HudController {
       }
 
       // Snap floating thumbstick center smoothly under the user's thumb!
-      const zr = zone.getBoundingClientRect();
+      const zr = localRect(zone);
+      const tp = toLocal(e.clientX, e.clientY);
       const half = stick.offsetWidth * 0.5;
-      const localX = Math.max(half + 6, Math.min(zr.width - half - 6, e.clientX - zr.left));
-      const localY = Math.max(half + 6, Math.min(zr.height - half - 6, e.clientY - zr.top));
+      const localX = Math.max(half + 6, Math.min(zr.width - half - 6, tp.x - zr.left));
+      const localY = Math.max(half + 6, Math.min(zr.height - half - 6, tp.y - zr.top));
       stick.style.left = `${localX - half}px`;
       stick.style.top = `${localY - half}px`;
       stick.style.bottom = 'auto';

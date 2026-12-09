@@ -1,3 +1,4 @@
+import { viewW, viewH } from '../core/viewport';
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/sound';
 import { InputManager } from '../core/input';
@@ -139,7 +140,7 @@ export class GameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(viewW(), viewH());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -150,7 +151,7 @@ export class GameEngine {
     this.scene.environment = this.envMap;
     this.camera = new THREE.PerspectiveCamera(
       37,
-      window.innerWidth / Math.max(1, window.innerHeight),
+      viewW() / viewH(),
       0.5,
       165
     );
@@ -162,8 +163,8 @@ export class GameEngine {
       this.renderer,
       this.scene,
       this.camera,
-      window.innerWidth,
-      Math.max(1, window.innerHeight)
+      viewW(),
+      viewH()
     );
 
     this.sound = new SoundEngine();
@@ -365,7 +366,7 @@ export class GameEngine {
       this.renderer.setPixelRatio(pr);
       this.renderer.shadowMap.enabled = patch.quality === 'high';
       this.postProcess.setEnabled(patch.quality === 'high');
-      this.postProcess.setSize(window.innerWidth, Math.max(1, window.innerHeight), pr);
+      this.postProcess.setSize(viewW(), viewH(), pr);
     }
     this.saveSettings();
     this.emitHud();
@@ -1710,8 +1711,8 @@ export class GameEngine {
   }
 
   private onResize(): void {
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
+    const w = viewW();
+    const h = viewH();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);

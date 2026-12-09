@@ -1,3 +1,4 @@
+import { syncForcedLandscape, isForcedLandscape } from './core/viewport';
 import './styles.css';
 import { GameEngine } from './game/gameEngine';
 import { HudController } from './ui/hud';
@@ -93,6 +94,17 @@ async function requestMobileLandscapeFullscreen(): Promise<void> {
 async function bootstrap() {
   installMobileZoomGuard();
 
+  // Phones held upright get the whole game rotated into landscape (must run before the engine sizes itself)
+  syncForcedLandscape();
+  const resync = () => {
+    syncForcedLandscape();
+  };
+  window.addEventListener('resize', resync);
+  window.addEventListener('orientationchange', () => setTimeout(() => {
+    resync();
+    window.dispatchEvent(new Event('resize'));
+  }, 120));
+
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
@@ -133,7 +145,7 @@ async function bootstrap() {
   // Auto-pause active gameplay whenever a coarse-pointer phone is rotated to portrait
   const portraitMq = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
   const syncOrientationPause = () => {
-    engine.setOrientationPaused(portraitMq.matches);
+    engine.setOrientationPaused(portraitMq.matches && !isForcedLandscape());
   };
   syncOrientationPause();
   portraitMq.addEventListener?.('change', syncOrientationPause);

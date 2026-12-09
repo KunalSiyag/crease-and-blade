@@ -1,3 +1,4 @@
+import { viewW, viewH } from '../core/viewport';
 import * as THREE from 'three';
 import type { CreaseSegment, SealedPolygon } from '../core/types';
 import { getInkSplatterTextures, type InkDecalVariant } from './textures';
@@ -1197,8 +1198,8 @@ export class VfxManager {
 
     // Project floating damage numbers into screen coordinates
     const proj = new THREE.Vector3();
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = viewW();
+    const h = viewH();
     for (let i = this.floatNums.length - 1; i >= 0; i--) {
       const f = this.floatNums[i];
       f.age += dt;

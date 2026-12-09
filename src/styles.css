@@ -1,4 +1,6 @@
 :root {
+  --vw: 1vw;
+  --vh: 1vh;
   --parchment: #f4ead6;
   --parchment-deep: #e2d2b5;
   --ink: #1b1512;
@@ -118,14 +120,14 @@ html, body, #app {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(12px, 2.4vw, 28px);
+  padding: clamp(12px, calc(2.4 * var(--vw)), 28px);
   background: radial-gradient(circle at 50% 30%, rgba(36, 26, 22, 0.88), rgba(18, 13, 11, 0.97));
   backdrop-filter: blur(8px);
 }
 
 .loader-shell {
   width: min(1060px, 100%);
-  max-height: 94vh;
+  max-height: calc(94 * var(--vh));
   background: linear-gradient(180deg, #f6ecd8 0%, #e7d7ba 100%);
   border: 4px solid var(--ink);
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65), 8px 8px 0 var(--ink);
@@ -194,7 +196,7 @@ html, body, #app {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 8.2;
-  max-height: 55vh;
+  max-height: calc(55 * var(--vh));
   background: #221a16;
   overflow: hidden;
   border-bottom: 3px solid var(--ink);
@@ -273,7 +275,7 @@ html, body, #app {
 .carousel-title {
   font-family: 'Cinzel', serif;
   font-weight: 900;
-  font-size: clamp(22px, 2.8vw, 32px);
+  font-size: clamp(22px, calc(2.8 * var(--vw)), 32px);
   letter-spacing: 0.06em;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
@@ -400,7 +402,7 @@ html, body, #app {
 }
 
 .entry-sidebar {
-  width: min(430px, 92vw);
+  width: min(430px, calc(92 * var(--vw)));
   height: 100%;
   pointer-events: auto;
   background: linear-gradient(180deg, rgba(246, 236, 217, 0.94) 0%, rgba(231, 215, 187, 0.95) 100%);
@@ -580,7 +582,7 @@ html, body, #app {
 .menu-subpanel {
   pointer-events: auto;
   width: min(540px, 100%);
-  max-height: 86vh;
+  max-height: calc(86 * var(--vh));
   overflow-y: auto;
   background: linear-gradient(180deg, rgba(248, 240, 224, 0.97) 0%, rgba(232, 218, 192, 0.97) 100%);
   border: 4px solid var(--ink);
@@ -1098,7 +1100,7 @@ html, body, #app {
   align-items: center;
   gap: 7px;
   z-index: 15;
-  width: min(410px, 46vw);
+  width: min(410px, calc(46 * var(--vw)));
 }
 
 .journey-strip {
@@ -1485,7 +1487,7 @@ html, body, #app {
 .game-title {
   font-family: 'Cinzel', serif;
   font-weight: 900;
-  font-size: clamp(30px, 4.5vw, 48px);
+  font-size: clamp(30px, calc(4.5 * var(--vw)), 48px);
   letter-spacing: 0.1em;
   color: var(--ink);
   line-height: 1.05;
@@ -1688,7 +1690,7 @@ html, body, #app {
 }
 
 .settings-scroll {
-  max-height: 58dvh;
+  max-height: calc(58 * var(--vh));
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -1697,7 +1699,7 @@ html, body, #app {
 }
 
 .pause-settings-scroll {
-  max-height: 44dvh;
+  max-height: calc(44 * var(--vh));
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -1767,7 +1769,7 @@ button:focus-visible,
 }
 
 .rotate-card {
-  width: min(360px, 92vw);
+  width: min(360px, calc(92 * var(--vw)));
   background: linear-gradient(180deg, #f8efe0 0%, #e7d7ba 100%);
   border: 4px solid var(--ink);
   box-shadow: 8px 8px 0 var(--ink), 0 22px 50px rgba(0, 0, 0, 0.65);
@@ -1862,9 +1864,9 @@ button:focus-visible,
   position: fixed;
   left: 0;
   bottom: 0;
-  width: 40dvw;
+  width: calc(40 * var(--vw));
   max-width: 300px;
-  height: 58dvh;
+  height: calc(58 * var(--vh));
   max-height: 300px;
   pointer-events: auto;
   touch-action: none;
@@ -2349,8 +2351,8 @@ button:focus-visible,
       0.60px,
       min(
         calc(1px * var(--touch-user)),
-        calc((100dvh - 96px) / 202),
-        calc((100dvw - 32px) / 365)
+        calc((calc(100 * var(--vh)) - 96px) / 202),
+        calc((calc(100 * var(--vw)) - 32px) / 365)
       ),
       1.24px
     );
@@ -2379,7 +2381,7 @@ button:focus-visible,
   .hud-top-center {
     top: calc(8px + env(safe-area-inset-top, 0px));
     left: 50%;
-    width: min(268px, 38vw);
+    width: min(268px, calc(38 * var(--vw)));
     gap: 3px;
   }
 
@@ -2413,7 +2415,7 @@ button:focus-visible,
   }
 
   .meta-strip {
-    max-width: min(192px, 28vw);
+    max-width: min(192px, calc(28 * var(--vw)));
     gap: 3px;
     padding-left: 2px;
   }
@@ -2443,7 +2445,7 @@ button:focus-visible,
     top: calc(50px + env(safe-area-inset-top, 0px));
     font-size: 10px;
     padding: 4px 10px;
-    max-width: 72vw;
+    max-width: calc(72 * var(--vw));
     white-space: normal;
     text-align: center;
   }
@@ -2456,7 +2458,7 @@ button:focus-visible,
 
   .scroll-panel {
     padding: 18px 16px;
-    max-height: 92dvh;
+    max-height: calc(92 * var(--vh));
     overflow-y: auto;
   }
 
@@ -2479,8 +2481,8 @@ button:focus-visible,
 /* Compact phone landscape (short viewport height with browser bar visible: 280px - 460px) */
 @media (max-height: 460px) and (pointer: coarse), (max-height: 460px) and (max-width: 980px) {
   .touch-move-zone {
-    width: 36dvw;
-    height: 62dvh;
+    width: calc(36 * var(--vw));
+    height: calc(62 * var(--vh));
   }
 
   .journey-strip {
@@ -2521,7 +2523,7 @@ button:focus-visible,
   }
 
   .loader-shell {
-    max-height: 96dvh;
+    max-height: calc(96 * var(--vh));
   }
 
   .loader-topbar {
@@ -2534,7 +2536,7 @@ button:focus-visible,
 
   .carousel-stage {
     aspect-ratio: auto;
-    height: 46dvh;
+    height: calc(46 * var(--vh));
     max-height: 190px;
   }
 
@@ -2553,7 +2555,7 @@ button:focus-visible,
   }
 
   .entry-sidebar {
-    width: min(320px, 50vw);
+    width: min(320px, calc(50 * var(--vw)));
     padding: 12px 14px;
     gap: 8px;
     overflow-y: auto;
@@ -2620,10 +2622,216 @@ button:focus-visible,
 
   .hud-top-center {
     top: calc(96px + env(safe-area-inset-top, 0px));
-    width: 92vw;
+    width: calc(92 * var(--vw));
   }
 
   .upgrade-grid {
     grid-template-columns: 1fr;
   }
 }
+
+/* ─── VIRTUAL LANDSCAPE: phone held upright → whole game rotated 90° into widescreen ─── */
+@supports (height: 1dvh) {
+  :root {
+    --vw: 1dvw;
+    --vh: 1dvh;
+  }
+}
+
+html.force-landscape {
+  --vw: 1dvh;
+  --vh: 1dvw;
+}
+
+@supports not (height: 1dvh) {
+  html.force-landscape {
+    --vw: 1vh;
+    --vh: 1vw;
+  }
+}
+
+html.force-landscape #app {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transform: translateX(100vw) rotate(90deg);
+  transform: translateX(100dvw) rotate(90deg);
+}
+
+html.force-landscape .rotate-overlay {
+  display: none !important;
+}
+
+/* Touch buttons become a see-through HUD so the battlefield stays visible */
+@media (pointer: coarse), (max-width: 960px) {
+  .touch-action:not(.primary) {
+    background: radial-gradient(circle at 35% 28%, rgba(252, 244, 228, 0.62), rgba(226, 210, 181, 0.48));
+    border-color: rgba(27, 21, 18, 0.78);
+    box-shadow: 0 2px 0 rgba(27, 21, 18, 0.55), 0 4px 10px rgba(0, 0, 0, 0.18);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+
+  .touch-action.primary {
+    background: radial-gradient(circle at 35% 28%, rgba(255, 68, 54, 0.86), rgba(143, 26, 21, 0.82));
+  }
+
+  .touch-action.pressed {
+    background: radial-gradient(circle at 35% 28%, rgba(255, 250, 236, 0.95), rgba(240, 220, 180, 0.92));
+  }
+
+  .touch-action.primary.pressed {
+    background: radial-gradient(circle at 35% 28%, var(--crimson-bright), var(--crimson-dark));
+  }
+
+  .touch-stick {
+    background: radial-gradient(circle at 50% 50%, rgba(244, 234, 214, 0.12), rgba(27, 21, 18, 0.2));
+    border-color: rgba(244, 234, 214, 0.5);
+  }
+
+  .touch-stick:not(.engaged) .touch-knob {
+    opacity: 0.8;
+  }
+}
+
+/* Rotated phones: re-fit the button scale to the rotated (landscape) size */
+@media (pointer: coarse), (max-width: 960px) {
+  html.force-landscape #ui-root {
+    --tu: clamp(
+      0.60px,
+      min(
+        calc(1px * var(--touch-user)),
+        calc((100dvw - 96px) / 202),
+        calc((100dvh - 32px) / 365)
+      ),
+      1.24px
+    );
+  }
+}
+
+/* Rotated phones always use the compact short-landscape layout */
+html.force-landscape .touch-move-zone {
+    width: calc(36 * var(--vw));
+    height: calc(62 * var(--vh));
+  }
+
+html.force-landscape .journey-strip {
+    padding: 2px 7px;
+  }
+
+html.force-landscape .act-node {
+    width: 19px;
+    height: 19px;
+    font-size: 9.5px;
+  }
+
+html.force-landscape .act-link {
+    width: 12px;
+  }
+
+html.force-landscape .wave-banner {
+    padding: 3px 10px;
+    font-size: 10px;
+  }
+
+html.force-landscape .boss-bar-wrap {
+    padding: 4px 8px 5px;
+  }
+
+html.force-landscape .boss-name {
+    font-size: 10.5px;
+    margin-bottom: 3px;
+  }
+
+html.force-landscape .combo-badge {
+    font-size: 15px;
+  }
+
+html.force-landscape /* Make Loader & Entry Menu fit crisply in short phone landscape without cutting off CTAs */
+  .loader-screen {
+    padding: 8px;
+  }
+
+html.force-landscape .loader-shell {
+    max-height: calc(96 * var(--vh));
+  }
+
+html.force-landscape .loader-topbar {
+    padding: 6px 12px;
+  }
+
+html.force-landscape .loader-edition {
+    display: none;
+  }
+
+html.force-landscape .carousel-stage {
+    aspect-ratio: auto;
+    height: calc(46 * var(--vh));
+    max-height: 190px;
+  }
+
+html.force-landscape .carousel-title {
+    font-size: 18px;
+  }
+
+html.force-landscape .carousel-lore {
+    font-size: 11px;
+    line-height: 1.32;
+  }
+
+html.force-landscape .loader-footer {
+    padding: 8px 12px;
+    gap: 10px;
+  }
+
+html.force-landscape .entry-sidebar {
+    width: min(320px, calc(50 * var(--vw)));
+    padding: 12px 14px;
+    gap: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+html.force-landscape .entry-title {
+    font-size: 22px;
+  }
+
+html.force-landscape .entry-tagline {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+html.force-landscape .menu-item {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+
+html.force-landscape .entry-controls-mini {
+    display: none;
+  }
+
+html.force-landscape .diorama-plaque {
+    display: none;
+  }
+
+html.force-landscape .upgrade-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+html.force-landscape .upgrade-card {
+    padding: 10px 10px;
+    gap: 5px;
+  }
+
+html.force-landscape .upgrade-name {
+    font-size: 13px;
+  }
+
+html.force-landscape .upgrade-desc {
+    font-size: 11px;
+  }
+
