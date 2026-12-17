@@ -152,11 +152,41 @@ async function bootstrap() {
   window.addEventListener('orientationchange', syncOrientationPause);
   window.addEventListener('resize', syncOrientationPause);
 
-  // Expose lightweight debug & visual-showcase handle
-  (window as unknown as { __cb: ReturnType<GameEngine['getDebugHandle']> }).__cb =
-    engine.getDebugHandle();
+  // Expose the debug & visual-showcase handle in dev, or in a production build opened with ?qa
+  if (import.meta.env.DEV || new URLSearchParams(location.search).has('qa')) {
+    (window as unknown as { __cb: ReturnType<GameEngine['getDebugHandle']> }).__cb =
+      engine.getDebugHandle();
+  }
+}
+
+function hasWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    return !!(probe.getContext('webgl2') || probe.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+function showStartupError(): void {
+  const box = document.createElement('div');
+  box.className = 'boot-error';
+  box.setAttribute('role', 'alert');
+  const title = document.createElement('h1');
+  title.textContent = 'Crease & Blade could not start';
+  const reason = document.createElement('p');
+  reason.textContent = hasWebGL()
+    ? 'Something went wrong while loading the game. Reload the page to try again.'
+    : 'This game needs WebGL, which this browser has turned off or does not support. Turn on hardware acceleration in your browser settings, or open the game in a recent Chrome, Edge, Firefox or Safari.';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Reload';
+  retry.addEventListener('click', () => location.reload());
+  box.append(title, reason, retry);
+  document.body.appendChild(box);
 }
 
 bootstrap().catch((err) => {
   console.error('Failed to initialize Crease & Blade:', err);
+  showStartupError();
 });
