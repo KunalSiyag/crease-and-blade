@@ -9,7 +9,7 @@ disable-model-invocation: true
 Use this workflow to verify rendering, custom GLSL shaders, animations, UI screens, and gameplay logic end-to-end in a real browser.
 
 ## 1. Expose a Lightweight Deterministic Debug Handle
-Attach a clean handle on `window.__cb` after bootstrap:
+Attach a clean handle on `window.__cb` after bootstrap. It exists in dev builds, and in production builds only when the page is opened with `?qa`:
 - Screen navigation (`enterMenu()`, `startChapter(n)`, `skipStory()`)
 - Combat triggers (`triggerEncounterNow()`, `dash(dx, dz)`, `spawnDemoSlash(step)`, `spawnDemoTriangle()`, `snap()`, `triggerUpgradeScreen()`)
 - Deterministic stepping (`advance(seconds)` stepping fixed `0.02s` slices so mid-slash and impact frames can be captured reliably!)
@@ -18,7 +18,7 @@ Attach a clean handle on `window.__cb` after bootstrap:
 ## 2. Automated Verification Checklist
 1. Always run `npm run build` (`tsc --noEmit && vite build`) first and verify zero TypeScript or bundler warnings.
 2. Serve the production build locally (`npx vite preview --port 4173 --strictPort`) — test the real shipped bundle, not only dev mode.
-3. Open in Chrome via `agent-browser --viewport 1280x720 open http://127.0.0.1:4173/` and check:
+3. Open in Chrome via `agent-browser --viewport 1280x720 open http://127.0.0.1:4173/?qa` and check:
    - `agent-browser errors` returns zero uncaught exceptions or shader compile errors.
    - Verify `window.__cb.modelsLoaded()` confirms all GLBs loaded cleanly (no silent fallback meshes).
 4. Capture and visually inspect screenshots for EVERY major surface:
